@@ -1265,14 +1265,15 @@ function renderSide(){
     +'<button type="button" data-mode="int" aria-pressed="'+(S.mode==='int')+'">意願</button>'
     +'<button type="button" data-mode="own" aria-pressed="'+(S.mode==='own')+'">承辦人</button>'
     +'<button type="button" data-mode="fu" aria-pressed="'+(S.mode==='fu')+'">跟進</button>'+(pr.geo?'<button type="button" data-mode="zone" aria-pressed="'+(S.mode==='zone')+'">分區</button>':'')+'</div>'+zoneToggleHTML_(pr);
-  var opts='<option value="all">全部區塊</option>'+pr.blocks.map(function(b,i){return '<option value="'+i+'">'+esc(b.name)+'('+esc(b.use)+')</option>'}).join('');
-  h+='<h3>篩選</h3><div class="field" style="margin-top:0"><label for="f-block-s">區塊</label><select id="f-block-s">'+opts+'</select></div>';
+  var opts='<option value="all">全部區塊</option>'+pr.blocks.map(function(b,i){return '<option value="'+i+'">'+esc(b.name)+(b.use?'('+esc(b.use)+')':'')+'</option>'}).join('');
+  var oneBlk=pr.blocks.length<=1;if(oneBlk)S.block='all';
+  h+='<h3>篩選</h3>'+(oneBlk?'':'<div class="field" style="margin-top:0"><label for="f-block-s">區塊</label><select id="f-block-s">'+opts+'</select></div>');
   h+='<div class="field"><span class="lab">意願等級(點一下顯示或隱藏)</span><div class="chips">';
   LEVELS.forEach(function(l){h+='<button type="button" class="chip" data-lv="'+l.k+'" aria-pressed="'+(!!S.levels[l.k])+'"><i class="dot" style="background:'+l.c+';border-radius:50%;width:10px;height:10px"></i>'+lvl(l)+'</button>'});
   h+='</div></div>';
   h+='<div class="field"><label for="f-q">搜尋地號或地主</label><input type="search" id="f-q" placeholder="例:124 或 陳" value="'+esc(S.q)+'"><div id="q-results" style="margin-top:6px"></div><p class="small muted" style="margin:6px 0 0">小地號的字會自動縮小,放大地圖就看得清楚;也可以在這裡搜尋,點結果會自動放大並選取。</p></div>';
   $('#side').innerHTML=h+(typeof sideUnplaced_==='function'?sideUnplaced_():'');
-  $('#f-block-s').value=S.block;
+  if($('#f-block-s'))$('#f-block-s').value=S.block;
   renderQResults();
 }
 /* ---------- detail panel ---------- */
