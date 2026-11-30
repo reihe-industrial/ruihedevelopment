@@ -66,6 +66,7 @@ main{flex:1;min-height:0}
 .detail{border-left:1px solid var(--line)}
 .mapwrap{position:relative;background:var(--map-bg);min-width:0;min-height:0}
 #map{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#map .p:focus,#map .p:focus-visible{outline:none}
 #map.drag{cursor:grabbing}
 .p{stroke:var(--parcel-stroke);stroke-width:1.5;cursor:pointer;transition:opacity .15s;vector-effect:non-scaling-stroke}
 .p:hover{stroke:var(--ink);stroke-width:2.5}
@@ -295,6 +296,7 @@ textarea.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
   </form>
 </dialog>
 <dialog id="dlg-owner" aria-label="地主詳情"><div class="dlg" id="owner-body"></div></dialog>
+<dialog id="dlg-task" aria-label="修改待辦"><div class="dlg" id="task-edit-body"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <div id="login" style="display:none"><div class="lcard">
@@ -666,16 +668,19 @@ var clamp=function(v,a,b){return Math.max(a,Math.min(b,v))};
 
 /* ---------- constants ---------- */
 var LEVELS=[
-  {k:'A',name:'高意願',rank:5,c:'#2F9D73'},
-  {k:'B',name:'有意願',rank:4,c:'#5B93DB'},
-  {k:'C',name:'觀望',rank:3,c:'#E3B341'},
-  {k:'D',name:'低意願',rank:2,c:'#8E8FB8'},
-  {k:'E',name:'拒絕',rank:1,c:'#E27A6B'},
-  {k:'N',name:'未接觸',rank:0,c:'#CBD3CE'}
+  {k:'A',name:'有意願',s:'有',rank:4,c:'#5B93DB'},
+  {k:'C',name:'觀望',s:'望',rank:3,c:'#E3B341'},
+  {k:'D',name:'低意願',s:'低',rank:2,c:'#8E8FB8'},
+  {k:'E',name:'無意願',s:'無',rank:1,c:'#E27A6B'},
+  {k:'M',name:'買賣',s:'買',rank:5,c:'#2F9D73'},
+  {k:'N',name:'未接觸',s:'—',rank:0,c:'#CBD3CE'}
 ];
 var LV={};LEVELS.forEach(function(l){LV[l.k]=l});
+LV.B=LV.A;   /* 舊資料的「B 有意願」和「A 高意願」合併成「有意願」(代碼 A) */
+function normLv_(k){return k==='B'?'A':k}
+function isWill_(k){return k==='A'||k==='M'}   /* 有意願 + 買賣 */
 var PAL={
-  int:{A:'#2F9D73',B:'#5B93DB',C:'#E3B341',D:'#8E8FB8',E:'#E27A6B',N:'#CBD3CE'},
+  int:{A:'#5B93DB',B:'#5B93DB',C:'#E3B341',D:'#8E8FB8',E:'#E27A6B',M:'#2F9D73',N:'#CBD3CE'},
   own:{'甲':'#2F6EA3','乙':'#A8631A','丙':'#7A4F96'},
   fu:{over:'#E27A6B',soon:'#E3B341',later:'#8CC7A8',none:'#CBD3CE'}
 };
@@ -909,7 +914,7 @@ function asg2Of(o,pid){return (o.asg2&&o.asg2[pid||S.proj])||''}
 function isMine(o,pid){return asgOf(o,pid)===ME||asg2Of(o,pid)===ME}
 function asgText(o,pid){var a=asgOf(o,pid),b=asg2Of(o,pid);return '主要 '+a+(b?' · 次要 '+b:'')}
 function visibleProjects(){return DB.projects.filter(function(pr){return ACCESS[S.role].indexOf(pr.id)>=0})}
-function resetFilters(){S.sel=null;S.q='';S.block='all';S.levels={A:1,B:1,C:1,D:1,E:1,N:1};S.ownerQ='';S.fuWho='all'}
+function resetFilters(){S.sel=null;S.q='';S.block='all';S.levels={A:1,C:1,D:1,E:1,M:1,N:1};S.ownerQ='';S.fuWho='all'}
 function switchProject0(id){
   if(!PRJ[id])return;
   S.focusOwner=null;
@@ -933,7 +938,7 @@ function indexDB(){
     STP[pr.id]={};
     DB.owners.forEach(function(o){
       var list=(by[pr.id+'|'+o.id]||[]).slice().sort(function(a,b){return b.date-a.date||b.id-a.id});
-      STP[pr.id][o.id]=list.length?{lv:list[0].level,next:list[0].next,last:list[0],list:list}:{lv:'N',next:null,last:null,list:[]};
+      STP[pr.id][o.id]=list.length?{lv:normLv_(list[0].level),next:list[0].next,last:list[0],list:list}:{lv:'N',next:null,last:null,list:[]};
     });
   });
 }
@@ -959,12 +964,12 @@ function fuClass(n){
 
 /* ---------- state ---------- */
 var ME='';
-var S={role:'admin',proj:'A',vw:'proj',vproj:'all',vasg:'all',vlv:'all',vquick:'all',vq:'',vsel:{},atab:'staff',adel:null,popen:null,oopen:null,dopen:null,focusOwner:null,mode:'int',levels:{A:1,B:1,C:1,D:1,E:1,N:1},block:'all',q:'',sel:null,thr:60,fuWho:'all',ownerQ:''};
+var S={role:'admin',proj:'A',vw:'proj',vproj:'all',vasg:'all',vlv:'all',vquick:'all',vq:'',vsel:{},atab:'staff',adel:null,popen:null,oopen:null,dopen:null,focusOwner:null,mode:'int',levels:{A:1,C:1,D:1,E:1,M:1,N:1},block:'all',q:'',sel:null,thr:60,fuWho:'all',ownerQ:''};
 var VIEWS=['projects','import','map','visits','deeds','tasks','meetings','reports','data','stats','admin'];
 var vb={x:0,y:0,w:1000,h:660};
 var els=[];
 
-function lvl(l){return l.k==='N'?l.name:l.k+' '+l.name}
+function lvl(l){return l.name}
 function pill(lv){var l=LV[lv];return '<span class="pill"><span class="dot" style="background:'+l.c+'"></span>'+lvl(l)+'</span>'}
 function canSeeContact(){return S.role!=='staff'}
 function canSeeOwner(o,pid){return S.role!=='staff'||isMine(o,pid||S.proj)}
@@ -1004,6 +1009,8 @@ function userScope(u){
   return u.scope;
 }
 function phoneText(o,pid){return canSeeOwner(o,pid)?esc(o.phone):'09○○-○○○-○○○'}
+var FACTORY_ST=['未納管','已納管','已完成特登'];
+function factoryStOf_(p){var st=p&&p.factory&&p.factory.st;return FACTORY_ST.indexOf(st)>=0?st:'未納管'}
 function isFactory(p){return !!((p.factory&&p.factory.on)||(p.buildings||[]).some(function(b){return /工廠/.test(b.use||'')}))}
 function pname(p){return (p.sec||PRJ[p.proj].sec)+' '+p.no+(isFactory(p)?'*':'')+' 地號'}
 function areaText(a){return comma(a)+' ㎡(約 '+comma(a*0.3025)+' 坪)'}
@@ -1079,7 +1086,7 @@ function paintMap(){
   var ms=matchSet();
   els.forEach(function(e){
     var p=e.p,s=pState(p),fill,t2;
-    if(S.mode==='int'){fill=PAL.int[s.lv];t2=s.lv==='N'?'—':s.lv}
+    if(S.mode==='int'){fill=PAL.int[s.lv];t2=(LV[s.lv]||{s:s.lv}).s}
     else if(S.mode==='own'){fill=ownColor(s.assignee);t2=String(s.assignee).slice(0,1)}
     else if(S.mode==='zone'){var dz=zoneDom_(p);fill=zFill(dz);t2=dz?(ZABB[zBase_(dz)]||zBase_(dz).charAt(0)):''}
     else{var f=fuClass(s.next);fill=PAL.fu[f.k];t2=f.ch}
@@ -1102,23 +1109,17 @@ function paintMap(){
       mlist.forEach(function(p){
         var o=document.createElementNS(NS,'polygon');
         o.setAttribute('points',p.pts.map(function(q){return q.join(',')}).join(' '));
-        o.setAttribute('fill','none');o.setAttribute('stroke','#E8590C');o.setAttribute('stroke-width','3');o.setAttribute('vector-effect','non-scaling-stroke');o.setAttribute('stroke-linejoin','round');
+        o.setAttribute('fill','none');o.setAttribute('stroke','#D6291F');o.setAttribute('stroke-width','3');o.setAttribute('vector-effect','non-scaling-stroke');o.setAttribute('stroke-linejoin','round');
         gs.appendChild(o);
         p.pts.forEach(function(q){if(q[0]<bx0)bx0=q[0];if(q[0]>bx1)bx1=q[0];if(q[1]<by0)by0=q[1];if(q[1]>by1)by1=q[1]});
       });
-      if(mlist.length>=2){
-        var r=document.createElementNS(NS,'rect');
-        r.setAttribute('x',bx0-8);r.setAttribute('y',by0-8);r.setAttribute('width',bx1-bx0+16);r.setAttribute('height',by1-by0+16);
-        r.setAttribute('fill','none');r.setAttribute('stroke','#E8590C');r.setAttribute('stroke-width','2');r.setAttribute('stroke-dasharray','8 5');r.setAttribute('vector-effect','non-scaling-stroke');r.setAttribute('rx','6');
-        gs.appendChild(r);
-      }
     }
   }
   if(S.sel!==null){
     var p=DB.parcels[S.sel];
     var o=document.createElementNS('http://www.w3.org/2000/svg','polygon');
     o.setAttribute('points',p.pts.map(function(q){return q.join(',')}).join(' '));
-    o.setAttribute('fill','none');o.setAttribute('stroke','var(--ink)');o.setAttribute('stroke-width','3.5');o.setAttribute('vector-effect','non-scaling-stroke');o.setAttribute('stroke-linejoin','round');
+    o.setAttribute('fill','none');o.setAttribute('stroke','#D6291F');o.setAttribute('stroke-width','3.5');o.setAttribute('vector-effect','non-scaling-stroke');o.setAttribute('stroke-linejoin','round');
     gs.appendChild(o);
   }
   paintLegend();
@@ -1232,7 +1233,7 @@ function stats(pid){
   list.forEach(function(p){
     var s=pState(p);total+=p.area;by[s.lv].n++;by[s.lv].a+=p.area;
     if(s.lv!=='N')contact+=p.area;
-    if(s.lv==='A'||s.lv==='B')ab+=p.area;
+    if(isWill_(s.lv))ab+=p.area;
   });
   return {total:total,contact:contact,ab:ab,by:by,n:list.length};
 }
@@ -1252,14 +1253,14 @@ function renderSide(){
     +'<div class="metric"><div class="k">地號數</div><div class="v">'+st.n+'</div></div>'
     +'<div class="metric"><div class="k">總面積</div><div class="v">'+(st.total/10000).toFixed(2)+' 公頃</div></div>'
     +'<div class="metric"><div class="k">已接觸(面積)</div><div class="v">'+pct(st.contact)+'%</div></div>'
-    +'<div class="metric"><div class="k">A+B 面積占比</div><div class="v">'+abp+'%</div></div></div>';
+    +'<div class="metric"><div class="k">有意願+買賣 面積占比</div><div class="v">'+abp+'%</div></div></div>';
   h+='<h3>意願分布(以面積計)</h3><div class="bar" role="img" aria-label="意願分布長條圖">';
   LEVELS.forEach(function(l){var w=st.by[l.k].a/st.total*100;if(w>0)h+='<div style="width:'+w+'%;background:'+l.c+'"></div>'});
   h+='</div><div class="barlist">';
   LEVELS.forEach(function(l){h+='<div><i class="dot" style="background:'+l.c+'"></i>'+lvl(l)+'<span class="n">'+st.by[l.k].n+' 筆 · '+pct(st.by[l.k].a)+'%</span></div>'});
   h+='</div>';
   h+='<h3>推進門檻</h3><div class="thr"><input type="range" id="thr" min="30" max="90" step="5" value="'+S.thr+'" aria-label="推進門檻百分比"><b id="thr-v">'+S.thr+'%</b></div>';
-  h+='<p class="small" id="thr-msg" style="margin:6px 0 0">'+(gap<=0?'A+B 面積占比已達門檻。':'A+B 面積占比 '+abp+'%,距門檻還差 '+gap+' 個百分點。')+'</p>';
+  h+='<p class="small" id="thr-msg" style="margin:6px 0 0">'+(gap<=0?'有意願+買賣 面積占比已達門檻。':'有意願+買賣 面積占比 '+abp+'%,距門檻還差 '+gap+' 個百分點。')+'</p>';
   h+='<h3>著色方式</h3><div class="seg" role="group" aria-label="著色方式" style="'+(pr.geo?'grid-template-columns:repeat(4,1fr)':'')+'">'
     +'<button type="button" data-mode="int" aria-pressed="'+(S.mode==='int')+'">意願</button>'
     +'<button type="button" data-mode="own" aria-pressed="'+(S.mode==='own')+'">承辦人</button>'
@@ -1275,6 +1276,10 @@ function renderSide(){
   renderQResults();
 }
 /* ---------- detail panel ---------- */
+/* 訪談紀錄的修改與刪除:業務只能改自己寫的,專案負責人與管理員可以改全部 */
+function ivMe_(){return typeof ME==='undefined'?'承辦人甲':ME}
+function canEditIv_(iv){return !iv.synthetic&&(S.role==='admin'||S.role==='lead'||(S.role==='staff'&&iv.by===ivMe_()))}
+function findIv_(id){return DB.interviews.filter(function(x){return x.id===+id})[0]}
 function timelineHTML(list,showOwner){
   if(!list.length)return '<p class="muted small">尚無訪談紀錄。</p>';
   var h='<ul class="tl">';
@@ -1282,7 +1287,8 @@ function timelineHTML(list,showOwner){
     var l=LV[iv.level];
     h+='<li style="--dotc:'+l.c+'"><div class="t">'+fmt(iv.date)+' '+esc(iv.method)+(showOwner?' · '+esc(OWN[iv.owner].name):'')+' · '+esc(iv.by)+'</div>'
       +'<div>'+esc(iv.summary)+'</div>'
-      +'<div class="small muted">'+pill(iv.level)+' '+(iv.next?'下次跟進:'+fmt(iv.next):'')+(iv.tags&&iv.tags.length?' · 關切:'+iv.tags.map(esc).join('、'):'')+'</div></li>';
+      +'<div class="small muted">'+pill(iv.level)+' '+(iv.next?'下次跟進:'+fmt(iv.next):'')+(iv.tags&&iv.tags.length?' · 關切:'+iv.tags.map(esc).join('、'):'')+'</div>'
+      +(canEditIv_(iv)?'<div style="margin-top:4px;display:flex;gap:6px"><button class="btn small" type="button" data-iv-edit="'+iv.id+'">修改</button><button class="btn small" type="button" data-iv-del="'+iv.id+'">刪除</button></div>':'')+'</li>';
   });
   return h+'</ul>';
 }
@@ -1698,7 +1704,7 @@ function stageIdx(x){return STAGES.indexOf(x)}
 function dealOf(o,pid){pid=pid||S.proj;var k=pid+'|'+o.id;if(!DB.deals[k])DB.deals[k]={ask:0,offer:0,stage:'未開始',stageLog:[],note:''};return DB.deals[k]}
 function money(n){return n>=10000?(Math.round(n/100)/100)+' 萬':comma(n)}
 function ownerAreaIn(o,pid){var a=0;ownerParcels(o,pid).forEach(function(x){a+=x.p.area*x.po.frac});return a}
-function agrees(o,pid){return oState(o,pid).lv==='A'||stageIdx(dealOf(o,pid).stage)>=2}
+function agrees(o,pid){return isWill_(oState(o,pid).lv)||stageIdx(dealOf(o,pid).stage)>=2}
 function agreeOf(p){
   var heads=p.owners.length,agree=0,share=0,ashare=0;
   p.owners.forEach(function(po){var o=OWN[po.owner];share+=po.frac;if(agrees(o,p.proj)){agree++;ashare+=po.frac}});
@@ -1826,11 +1832,12 @@ function parcelExtraHTML(p){
   var un=p.owners.filter(function(po){return !agrees(OWN[po.owner],p.proj)}).map(function(po){var o=OWN[po.owner];return esc(o.name)+'('+lvl(LV[oState(o,p.proj).lv])+(o.inherit&&o.inherit.status==='未辦繼承'?',繼承未辦':'')+')'});
   h+='<h3>同意進度</h3><div class="ocard"><div class="small">同意 '+ag.agree+' / '+ag.heads+' 位(約 '+Math.round(ag.hp*100)+'%),持分合計 '+Math.round(ag.sp*100)+'% · '+(ok?'<span class="ok">已超過門檻</span>':'<span class="over">還沒達門檻</span>')+'</div>'
     +(un.length?'<div class="small" style="margin-top:4px">還沒同意:'+un.join('、')+'</div>':'')
-    +'<div class="small muted" style="margin-top:4px">「同意」指意願 A,或已簽意願書以上。門檻目前設為人數 '+rule.headPct+'%、持分 '+rule.sharePct+'% 以上,實際請依法務確認。</div></div>';
+    +'<div class="small muted" style="margin-top:4px">「同意」指意願是「有意願」或「買賣」,或已簽意願書以上。門檻目前設為人數 '+rule.headPct+'%、持分 '+rule.sharePct+'% 以上,實際請依法務確認。</div></div>';
   var bl=(p.buildings||[]).map(function(b){return '<div class="small">建號 '+esc(String(b.no))+' · 主要用途 '+esc(b.use||'未填')+' · '+comma(b.area||0)+' ㎡</div>'}).join('');
   var fb=(bl||'<p class="small muted" style="margin:0 0 6px">沒有讀到建物謄本。</p>')
     +'<div class="small muted" style="margin:6px 0">建物主要用途有「工廠」兩個字,會自動加上 *。也可以手動標記。</div>'
     +'<label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="fc-on"'+((p.factory&&p.factory.on)?' checked':'')+(edit?'':' disabled')+' style="width:auto"> 特定工廠(地號後面標 *)</label>'
+    +'<div class="field"><label for="fc-st">工廠狀態</label><select id="fc-st"'+(edit?'':' disabled')+'>'+FACTORY_ST.map(function(x){return '<option'+(x===factoryStOf_(p)?' selected':'')+'>'+x+'</option>'}).join('')+'</select></div>'
     +'<div class="field"><label for="fc-name">工廠名稱</label><input type="text" id="fc-name" value="'+esc((p.factory&&p.factory.name)||'')+'"'+(edit?'':' disabled')+' placeholder="例:○○機械"></div>'
     +(edit?'<div class="actions"><button class="btn small primary" type="button" data-factory-save="'+p.id+'">儲存</button></div>':'');
   h+=psec('factory','現有建物與特定工廠'+(isFactory(p)?'(*)':''),fb,isFactory(p));
@@ -1862,7 +1869,7 @@ function parcelExtraHTML(p){
 }
 function saveFactory(pid){
   var p=DB.parcels[pid];if(!p||!canEditParcel(p)){toast('只能修改自己負責地主的地號。');return}
-  p.factory={on:!!$('#fc-on').checked,name:($('#fc-name').value||'').trim()};
+  p.factory={on:!!$('#fc-on').checked,name:($('#fc-name').value||'').trim(),st:($('#fc-st')||{}).value||'未納管'};
   DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'更新特定工廠標記',detail:pname(p)});
   S.dopen='factory';renderAll();toast('已儲存。');
 }
@@ -1944,7 +1951,7 @@ function taskRowHTML(t,showProj){
   return '<tr><td>'+(late?'<span class="over">'+esc(t.due)+'(逾期)</span>':esc(t.due))+'</td><td class="wrapcell">'+esc(t.title)+'</td>'
     +(showProj?'<td>'+esc(PRJ[t.pid].name)+'</td>':'')
     +'<td>'+(o?'<button class="link" type="button" data-vowner="'+t.pid+'|'+o.id+'">'+esc(o.name)+'</button>':'—')+'</td><td>'+(t.assignee==='全體'?'全體':'承辦人'+esc(t.assignee))+'</td>'
-    +'<td>'+(t.done?'<span class="ok small">已完成</span>':'<button class="btn small" type="button" data-task-done="'+t.id+'">完成</button>')+' <button class="btn small" type="button" data-task-del="'+t.id+'">刪除</button></td></tr>';
+    +'<td>'+(t.done?'<span class="ok small">已完成</span>':'<button class="btn small" type="button" data-task-done="'+t.id+'">完成</button>')+' <button class="btn small" type="button" data-task-edit="'+t.id+'">編輯</button> <button class="btn small" type="button" data-task-del="'+t.id+'">刪除</button></td></tr>';
 }
 function calMonth(){if(!TK.month){var t=new Date(TODAY);TK.month=t.getFullYear()+'-'+p2(t.getMonth()+1)}return TK.month}
 function projColor(pid){var i=0;DB.projects.forEach(function(p,k){if(p.id===pid)i=k});return OWN_PAL[i%OWN_PAL.length]}
@@ -1983,24 +1990,30 @@ function renderTasks(){
     +'<label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="cal-fu"'+(TK.fu?' checked':'')+' style="width:auto"> 同時顯示地主的下次跟進日</label></div>';
   if(showProj)h+='<div class="small" style="margin:8px 0 0;display:flex;gap:12px;flex-wrap:wrap">'+vis.map(function(p){return '<span style="display:inline-flex;align-items:center;gap:6px"><i class="dot" style="background:'+projColor(p.id)+'"></i>'+esc(p.name)+'</span>'}).join('')+'</div>';
   h+='<div class="kpis"><div class="kpi"><div class="k">還未辦理(已逾期)</div><div class="v">'+nOver+' 項</div></div><div class="kpi"><div class="k">近期辦理(未來 7 天內)</div><div class="v">'+nSoon+' 項</div></div><div class="kpi"><div class="k">未來需要辦理(7 天以後)</div><div class="v">'+nLater+' 項</div></div></div>';
-  h+='<div class="calwrap" style="margin-top:14px"><div><div class="orow" style="margin-bottom:8px"><div style="display:flex;gap:6px"><button class="btn small" type="button" data-cal-nav="-1" aria-label="上個月">‹</button><button class="btn small" type="button" data-cal-nav="0">今天</button><button class="btn small" type="button" data-cal-nav="1" aria-label="下個月">›</button></div><b style="font-size:17px">'+y+' 年 '+(mo+1)+' 月</b><span></span></div>';
-  h+='<div class="cal">'+['日','一','二','三','四','五','六'].map(function(x){return '<div class="calh">'+x+'</div>'}).join('');
-  for(var i=0;i<42;i++){
-    var d=new Date(start);d.setDate(start.getDate()+i);var di=iso(d),e=ev[di]||{tasks:[],fus:[]},items=[];
-    e.tasks.forEach(function(t){items.push('<div class="cev'+(t.done?' done':'')+'" style="border-left-color:'+projColor(t.pid)+'">'+esc(t.title)+'</div>')});
+  var cv=TK.view||'month',dayD=parseISO(TK.day),cstart,ccount,ctitle,navLab=cv==='month'?['上個月','下個月']:cv==='week'?['上一週','下一週']:['前一天','後一天'];
+  if(cv==='month'){cstart=start;ccount=42;ctitle=y+' 年 '+(mo+1)+' 月'}
+  else if(cv==='week'){cstart=new Date(dayD);cstart.setDate(dayD.getDate()-dayD.getDay());ccount=7;var wend=new Date(cstart);wend.setDate(cstart.getDate()+6);ctitle=(cstart.getMonth()+1)+'/'+cstart.getDate()+' – '+(wend.getMonth()+1)+'/'+wend.getDate()+'(第 '+cstart.getFullYear()+' 年)'}
+  else{cstart=new Date(dayD);ccount=1;ctitle=dayD.getFullYear()+' 年 '+(dayD.getMonth()+1)+' 月 '+dayD.getDate()+' 日(週'+'日一二三四五六'.charAt(dayD.getDay())+')'}
+  h+='<div class="calwrap" style="margin-top:14px"><div><div class="orow" style="margin-bottom:8px"><div style="display:flex;gap:6px"><button class="btn small" type="button" data-cal-nav="-1" aria-label="'+navLab[0]+'">‹</button><button class="btn small" type="button" data-cal-nav="0">今天</button><button class="btn small" type="button" data-cal-nav="1" aria-label="'+navLab[1]+'">›</button></div><b style="font-size:17px">'+ctitle+'</b>'
+    +'<div class="seg" role="group" aria-label="行事曆檢視" style="display:inline-grid;grid-template-columns:repeat(3,auto)">'+[['month','月'],['week','週'],['day','日']].map(function(x){return '<button type="button" data-cal-view="'+x[0]+'" aria-pressed="'+(cv===x[0])+'">'+x[1]+'</button>'}).join('')+'</div></div>';
+  h+='<div class="cal"'+(ccount===1?' style="grid-template-columns:minmax(0,1fr)"':'')+'>'+(ccount===1?['日','一','二','三','四','五','六'].slice(cstart.getDay(),cstart.getDay()+1):['日','一','二','三','四','五','六']).map(function(x){return '<div class="calh">'+x+'</div>'}).join('');
+  var maxItems=cv==='month'?3:99;
+  for(var i=0;i<ccount;i++){
+    var d=new Date(cstart);d.setDate(cstart.getDate()+i);var di=iso(d),e=ev[di]||{tasks:[],fus:[]},items=[];
+    e.tasks.forEach(function(t){items.push('<div class="cev'+(t.done?' done':'')+'"'+(canEditTask_(t)&&!t.done?' draggable="true" data-cev-task="'+t.id+'" title="可以拖到別天改日期"':'')+' style="border-left-color:'+projColor(t.pid)+(cv==='month'?'':';white-space:normal')+'">'+esc(t.title)+'</div>')});
     e.fus.forEach(function(f){items.push('<div class="cev fu" style="border-left-color:'+projColor(f.pid)+'">跟進 '+esc(f.o.name)+'</div>')});
-    h+='<button type="button" class="cell'+(d.getMonth()!==mo?' out':'')+(di===todayIso?' today':'')+(di===TK.day?' sel':'')+'" data-cal-day="'+di+'" aria-label="'+di+',共 '+items.length+' 項"><span class="dn">'+d.getDate()+'</span>'+items.slice(0,3).join('')+(items.length>3?'<div class="small muted">還有 '+(items.length-3)+' 項</div>':'')+'</button>';
+    h+='<button type="button" class="cell'+(cv==='month'&&d.getMonth()!==mo?' out':'')+(di===todayIso?' today':'')+(di===TK.day?' sel':'')+'"'+(cv==='month'?'':' style="min-height:'+(cv==='week'?'180':'260')+'px"')+' data-cal-day="'+di+'" aria-label="'+di+',共 '+items.length+' 項"><span class="dn">'+d.getDate()+'</span>'+items.slice(0,maxItems).join('')+(items.length>maxItems?'<div class="small muted">還有 '+(items.length-maxItems)+' 項</div>':'')+'</button>';
   }
   h+='</div></div>';
   var de=ev[TK.day]||{tasks:[],fus:[]},ap=TK.addProj&&((TK.addProj==='*'&&!staff)||vis.some(function(p){return p.id===TK.addProj}))?TK.addProj:(TK.proj!=='all'?TK.proj:(vis[0]?vis[0].id:''));
   h+='<div class="panel"><h2>'+esc(TK.day)+' 的事項</h2>';
-  if(de.tasks.length)h+='<div class="tablewrap" style="margin-top:6px"><table><thead><tr><th>待辦</th>'+(showProj?'<th>專案</th>':'')+'<th>地主</th><th>負責人</th><th></th></tr></thead><tbody>'+de.tasks.map(function(t){var o=OWN[t.owner];return '<tr><td class="wrapcell"'+(t.done?' style="text-decoration:line-through;opacity:.6"':'')+'>'+esc(t.title)+'</td>'+(showProj?'<td>'+esc(PRJ[t.pid].name)+'</td>':'')+'<td>'+(o?'<button class="link" type="button" data-vowner="'+t.pid+'|'+o.id+'">'+esc(o.name)+'</button>':'—')+'</td><td>'+(t.assignee==='全體'?'全體':'承辦人'+esc(t.assignee))+'</td><td>'+(t.done?'<span class="ok small">已完成</span>':'<button class="btn small" type="button" data-task-done="'+t.id+'">完成</button>')+' <button class="btn small" type="button" data-task-del="'+t.id+'">刪除</button></td></tr>'}).join('')+'</tbody></table></div>';
+  if(de.tasks.length)h+='<div class="tablewrap" style="margin-top:6px"><table><thead><tr><th>待辦</th>'+(showProj?'<th>專案</th>':'')+'<th>地主</th><th>負責人</th><th></th></tr></thead><tbody>'+de.tasks.map(function(t){var o=OWN[t.owner];return '<tr><td class="wrapcell"'+(t.done?' style="text-decoration:line-through;opacity:.6"':'')+'>'+esc(t.title)+'</td>'+(showProj?'<td>'+esc(PRJ[t.pid].name)+'</td>':'')+'<td>'+(o?'<button class="link" type="button" data-vowner="'+t.pid+'|'+o.id+'">'+esc(o.name)+'</button>':'—')+'</td><td>'+(t.assignee==='全體'?'全體':'承辦人'+esc(t.assignee))+'</td><td>'+(t.done?'<span class="ok small">已完成</span>':'<button class="btn small" type="button" data-task-done="'+t.id+'">完成</button>')+' <button class="btn small" type="button" data-task-edit="'+t.id+'">編輯</button> <button class="btn small" type="button" data-task-del="'+t.id+'">刪除</button></td></tr>'}).join('')+'</tbody></table></div>';
   else h+='<p class="small muted" style="margin:0 0 6px">這一天沒有待辦。</p>';
   if(de.fus.length)h+='<h3>這天要跟進的地主</h3>'+de.fus.map(function(f){return '<div class="small"><button class="link" type="button" data-vowner="'+f.pid+'|'+f.o.id+'">'+esc(f.o.name)+'</button> · '+esc(PRJ[f.pid].name)+'</div>'}).join('');
   if(ap){
     var apr=PRJ[ap],owners=projOwners(ap).filter(function(o){return !staff||canSeeOwner(o,ap)});
     h+='<h3>在這一天新增待辦</h3><div class="field" style="margin-top:0"><label for="tk2-title">待辦內容</label><input type="text" id="tk2-title" placeholder="例:請代書確認持分"></div><div class="row2"><div class="field"><label for="tk2-due">日期</label><input type="date" id="tk2-due" value="'+TK.day+'"></div><div class="field"><label for="tk2-proj">專案</label><select id="tk2-proj">'+(staff?'':'<option value="*"'+(ap==='*'?' selected':'')+'>全公司(不屬於任何專案)</option>')+vis.map(function(p){return '<option value="'+p.id+'"'+(p.id===ap?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select></div></div>'
-      +'<div class="row2"><div class="field"><label for="tk2-owner">相關地主(選填)</label><select id="tk2-owner"><option value="">不指定</option>'+owners.map(function(o){return '<option value="'+o.id+'">'+esc(o.name)+'</option>'}).join('')+'</select></div><div class="field"><label for="tk2-who">負責人</label><select id="tk2-who">'+apr.staff.filter(function(x){return !staff||x===ME}).map(function(x){return '<option value="'+esc(x)+'">'+(x==='全體'?'全體':'承辦人'+esc(x))+'</option>'}).join('')+'</select></div></div><div class="actions"><button class="btn primary" type="button" data-task-new>加入待辦</button></div>';
+      +'<div class="row2"><div class="field"><label for="tk2-owner">相關地主(選填)</label><select id="tk2-owner"><option value="">不指定</option>'+owners.map(function(o){return '<option value="'+o.id+'">'+esc(o.name)+'</option>'}).join('')+'</select></div><div class="field"><label for="tk2-who">負責人</label><select id="tk2-who">'+apr.staff.filter(function(x){return !staff||x===ME}).map(function(x){return '<option value="'+esc(x)+'">'+(x==='全體'?'全體':'承辦人'+esc(x))+'</option>'}).join('')+'</select></div></div>'+visPickHTML_('tk2-vis',[])+'<div class="actions"><button class="btn primary" type="button" data-task-new>加入待辦</button></div>';
   }
   h+='</div></div>';
   var groups=[['over','還未辦理(已逾期)',function(t){return !t.done&&diffDays(parseISO(t.due))<0}],['soon','近期辦理(未來 7 天內)',function(t){var d=diffDays(parseISO(t.due));return !t.done&&d>=0&&d<=7}],['later','未來需要辦理(7 天以後)',function(t){return !t.done&&diffDays(parseISO(t.due))>7}],['done','已完成',function(t){return t.done}]];
@@ -2014,12 +2027,58 @@ function renderTasks(){
   });
   el.innerHTML=h;
 }
+function taskPeople_(){return typeof COMPANY_STAFF!=='undefined'?COMPANY_STAFF.filter(function(x){return x!=='全體'}):staffIds(true)}
+function visPickHTML_(cls,sel){
+  var ppl=taskPeople_();
+  return '<div class="field"><span class="lab">誰看得到(選填)</span><div style="display:flex;flex-wrap:wrap;gap:6px 14px">'+ppl.map(function(n){return '<label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" class="'+cls+'" value="'+esc(n)+'"'+(sel.indexOf(n)>=0?' checked':'')+' style="width:auto"> '+esc(n)+'</label>'}).join('')+'</div><div class="small muted" style="margin-top:4px">都不勾:原本看得到的人都看得到。有勾:只有勾選的人、負責人、建立者和管理員看得到。</div></div>';
+}
+function visPicked_(cls){return Array.prototype.map.call(document.querySelectorAll('input.'+cls+':checked'),function(x){return x.value})}
+function canEditTask_(t){return S.role!=='staff'||t.by===(typeof ME!=='undefined'?ME:ROLE_LABEL[S.role])}
+function openTaskEdit(id){
+  var t=DB.tasks.filter(function(x){return x.id===id})[0];if(!t)return;
+  if(!canEditTask_(t)){toast('業務只能修改自己建立的待辦。');return}
+  var staff=S.role==='staff',pr=PRJ[t.pid];
+  var who=t.pid==='*'?(typeof COMPANY_STAFF!=='undefined'?COMPANY_STAFF.slice():['全體'].concat(staffIds(true))):(pr&&pr.staff?pr.staff.slice():[]);
+  if(who.indexOf(t.assignee)<0)who.push(t.assignee);
+  if(staff)who=who.filter(function(x){return x===t.assignee});
+  S.editTask=id;
+  $('#task-edit-body').innerHTML='<h2>修改待辦</h2><div class="field"><label for="te-title">待辦內容</label><input type="text" id="te-title" maxlength="200" value="'+esc(t.title)+'"></div><div class="row2"><div class="field"><label for="te-due">日期</label><input type="date" id="te-due" value="'+esc(t.due)+'"></div><div class="field"><label for="te-who">負責人</label><select id="te-who">'+who.map(function(x){return '<option value="'+esc(x)+'"'+(x===t.assignee?' selected':'')+'>'+(x==='全體'?'全體':'承辦人'+esc(x))+'</option>'}).join('')+'</select></div></div>'+visPickHTML_('te-vis',t.vis||[])+'<div class="actions"><button class="btn" type="button" data-te-cancel>取消</button><button class="btn primary" type="button" data-te-save>儲存</button></div>';
+  $('#dlg-task').showModal();
+}
+function saveTaskEdit_(){
+  var t=DB.tasks.filter(function(x){return x.id===S.editTask})[0];if(!t)return;
+  var title=($('#te-title').value||'').trim(),due=$('#te-due').value,who=$('#te-who').value,vis=visPicked_('te-vis');
+  if(!title){toast('請先輸入待辦內容。');return}
+  if(!due){toast('請選日期。');return}
+  var chg=[];if(title!==t.title)chg.push('內容');if(due!==t.due)chg.push('日期');if(who!==t.assignee)chg.push('負責人');if(vis.join('、')!==(t.vis||[]).join('、'))chg.push('可見者');
+  $('#dlg-task').close();S.editTask=null;
+  if(!chg.length){toast('沒有任何變更。');return}
+  t.title=title;t.due=due;t.assignee=who;t.vis=vis;
+  DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'修改待辦',detail:title+'('+chg.join('、')+')'});
+  TK.day=due;TK.month=due.slice(0,7);
+  if(typeof apiSync==='function'&&t.sid)apiSync('updateTask',{id:t.sid,title:title,due:due,assignee:who,visible:vis});
+  renderAll();toast('已修改待辦。');
+}
+
+/* 行事曆上直接拖待辦改日期 */
+document.addEventListener('dragstart',function(e){var c=e.target.closest&&e.target.closest('[data-cev-task]');if(!c)return;e.dataTransfer.setData('text/plain',c.dataset.cevTask);e.dataTransfer.effectAllowed='move'});
+document.addEventListener('dragover',function(e){if(e.target.closest&&e.target.closest('.cell[data-cal-day]')){e.preventDefault();e.dataTransfer.dropEffect='move'}});
+document.addEventListener('drop',function(e){
+  var cell=e.target.closest&&e.target.closest('.cell[data-cal-day]');if(!cell)return;
+  e.preventDefault();
+  var id=+e.dataTransfer.getData('text/plain'),t=DB.tasks.filter(function(x){return x.id===id})[0],nd=cell.dataset.calDay;
+  if(!t||!canEditTask_(t)||t.due===nd)return;
+  var old=t.due;t.due=nd;TK.day=nd;
+  DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'修改待辦',detail:t.title+'(日期 '+old+' → '+nd+')'});
+  if(typeof apiSync==='function'&&t.sid)apiSync('updateTask',{id:t.sid,due:nd});
+  renderAll();toast('已把「'+t.title+'」改到 '+nd+'。');
+});
 function newTask(){
   var title=($('#tk2-title').value||'').trim();if(!title){toast('請先輸入任務內容。');return}
   var pid=$('#tk2-proj').value,ow=$('#tk2-owner').value;
-  var nt={id:++DB.tid,pid:pid,owner:ow?+ow:null,title:title,assignee:$('#tk2-who').value,due:$('#tk2-due').value||iso(addDays(7)),done:false,by:ROLE_LABEL[S.role],created:iso(TODAY)};
+  var nt={id:++DB.tid,pid:pid,owner:ow?+ow:null,title:title,assignee:$('#tk2-who').value,due:$('#tk2-due').value||iso(addDays(7)),done:false,by:ROLE_LABEL[S.role],created:iso(TODAY),vis:visPicked_('tk2-vis')};
   DB.tasks.push(nt);
-  apiSync('addTask',{projectId:pid==='*'?'':pid,ownerId:nt.owner?OWN[nt.owner]._srv:'',title:title,assignee:nt.assignee,due:nt.due}).then(function(d){nt.sid=d.id});
+  apiSync('addTask',{projectId:pid==='*'?'':pid,ownerId:nt.owner?OWN[nt.owner]._srv:'',title:title,assignee:nt.assignee,due:nt.due,visible:nt.vis}).then(function(d){nt.sid=d.id});
   DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'新增待辦',detail:PRJ[pid].name+':'+title});
   var dd=$('#tk2-due').value;if(dd){TK.day=dd;TK.month=dd.slice(0,7)}
   renderAll();toast('已加入待辦。');
@@ -2039,7 +2098,7 @@ function periodRange(k){
 function levelAtDate(o,pid,d){
   var best=null;
   DB.interviews.forEach(function(iv){if(iv.proj===pid&&iv.owner===o.id&&iv.date<=d&&(!best||iv.date>best.date||(iv.date.getTime()===best.date.getTime()&&iv.id>best.id)))best=iv});
-  return best?best.level:'N';
+  return best?normLv_(best.level):'N';
 }
 function reportData(){
   var r=periodRange(RP.period),vis=visibleProjects().filter(function(p){return RP.proj==='all'||p.id===RP.proj});
@@ -2188,7 +2247,7 @@ function rowsParcels(){
   var r=[['地號','段別','特定工廠','位置','謄本取得日期','區塊','使用分區','使用地類別','現況','面積(㎡)','面積(坪)','公告現值(元/㎡)','他項權利','意願(地號)','下次跟進日','地主與持分']];
   PP().forEach(function(p){
     var s=pState(p);
-    r.push([p.no,secOf(p),isFactory(p)?('是'+((p.factory&&p.factory.name)?':'+p.factory.name:'')):'',p.region||'',p.deedDate||'',PRJ[p.proj].blocks[p.block].name,p.use,p.cat||'',p.status,Math.round(p.area),Math.round(p.area*0.3025),p.value||'',p.lien?(p.lienTxt||'有'):'無',lvl(LV[s.lv]),s.next?iso(s.next):'',
+    r.push([p.no,secOf(p),isFactory(p)?('是・'+factoryStOf_(p)+((p.factory&&p.factory.name)?':'+p.factory.name:'')):'',p.region||'',p.deedDate||'',PRJ[p.proj].blocks[p.block].name,p.use,p.cat||'',p.status,Math.round(p.area),Math.round(p.area*0.3025),p.value||'',p.lien?(p.lienTxt||'有'):'無',lvl(LV[s.lv]),s.next?iso(s.next):'',
       p.owners.map(function(po){return OWN[po.owner].name+'('+po.share+')'}).join('、')]);
   });
   return r;
@@ -2221,7 +2280,7 @@ function computeStats(){
   });
   res.asg=(pr.staff||['甲','乙','丙']).map(function(a){
     var os=owners.filter(function(o){return asgOf(o,pid)===a}),contacted=0,ab=0,over=0;
-    os.forEach(function(o){var s=oState(o,pid);if(s.lv!=='N')contacted++;if(s.lv==='A'||s.lv==='B')ab++;if(s.next&&diffDays(s.next)<0)over++});
+    os.forEach(function(o){var s=oState(o,pid);if(s.lv!=='N')contacted++;if(isWill_(s.lv))ab++;if(s.next&&diffDays(s.next)<0)over++});
     var ivs=piv.filter(function(i){return i.by==='承辦人'+a});
     return {a:a,owners:os.length,contacted:contacted,ab:ab,over:over,iv:ivs.length,recent:ivs.filter(function(i){return diffDays(i.date)>=-30}).length};
   });
@@ -2237,12 +2296,12 @@ function computeStats(){
   owners.forEach(function(o){
     var t=res.types[o.type]=res.types[o.type]||{n:0,area:0,ab:0},s=oState(o,pid);
     t.n++;ownerParcels(o,pid).forEach(function(x){t.area+=x.p.area*x.po.frac});
-    if(s.lv==='A'||s.lv==='B')t.ab++;
+    if(isWill_(s.lv))t.ab++;
   });
   res.status={};res.lien=0;
   pps.forEach(function(p){
     var t=res.status[p.status]=res.status[p.status]||{n:0,area:0,ab:0},s=pState(p);
-    t.n++;t.area+=p.area;if(s.lv==='A'||s.lv==='B')t.ab+=p.area;
+    t.n++;t.area+=p.area;if(isWill_(s.lv))t.ab+=p.area;
     if(p.lien)res.lien++;
   });
   return res;
@@ -2250,9 +2309,9 @@ function computeStats(){
 function rowsStats(){
   var st=stats(),cs=computeStats(),r=[['項目','數值']];
   r.push(['專案',PRJ[S.proj].name],['地號數',st.n],['總面積(公頃)',(st.total/1e4).toFixed(2)],['地主數',cs.ownerCount],['訪談次數(累計)',cs.ivCount],['近 30 天訪談',cs.recent30],
-    ['已接觸面積占比(%)',Math.round(st.contact/st.total*100)],['A+B 面積占比(%)',Math.round(st.ab/st.total*100)]);
+    ['已接觸面積占比(%)',Math.round(st.contact/st.total*100)],['有意願+買賣 面積占比(%)',Math.round(st.ab/st.total*100)]);
   LEVELS.forEach(function(l){r.push(['意願 '+lvl(l)+':地號數',st.by[l.k].n],['意願 '+lvl(l)+':面積占比(%)',Math.round(st.by[l.k].a/st.total*100)])});
-  cs.blocks.forEach(function(b){r.push([b.name+':A+B 面積占比(%)',Math.round((b.by.A+b.by.B)/b.total*100)])});
+  cs.blocks.forEach(function(b){r.push([b.name+':有意願+買賣 面積占比(%)',Math.round((b.by.A+b.by.M)/b.total*100)])});
   cs.asg.forEach(function(a){r.push(['承辦人'+a.a+':負責地主數',a.owners],['承辦人'+a.a+':已接觸地主數',a.contacted],['承辦人'+a.a+':逾期跟進',a.over])});
   return r;
 }
@@ -2290,9 +2349,11 @@ function parseDateLoose(v){
 }
 function parseLevel(v){
   v=String(v||'').trim();if(!v)return null;
+  var nm={'高意願':'A','有意願':'A','觀望':'C','低意願':'D','拒絕':'E','無意願':'E','買賣':'M'};
+  if(nm[v])return nm[v];
   var c=v.charAt(0).toUpperCase();
-  if('ABCDE'.indexOf(c)>=0)return c;
-  return {'高意願':'A','有意願':'B','觀望':'C','低意願':'D','拒絕':'E'}[v]||null;
+  if('ABCDEM'.indexOf(c)>=0&&(v.length===1||/^[A-EM][\s\-:(（　]/i.test(v)))return c==='B'?'A':c;
+  return null;
 }
 function validBackup(o){
   if(!o||o.app!=='land-dev-demo'||!Array.isArray(o.projects)||!Array.isArray(o.parcels)||!Array.isArray(o.owners)||!Array.isArray(o.interviews))return '這不是本系統匯出的完整備份。';
@@ -2343,7 +2404,7 @@ function checkImport(text){
     var nx=ci.next>=0?String(r[ci.next]||'').trim():'',nd=nx?parseDateLoose(nx):null,m=ci.method>=0?String(r[ci.method]||'').trim():'',msg='';
     if(!o)msg=notMine[name]?'「'+name+'」不是你負責的地主,只能匯入自己負責的':(allNames[name]?'「'+name+'」在本專案沒有地號':'找不到地主「'+name+'」');
     else if(!d)msg='日期格式不對(請用 2026-11-05)';
-    else if(!lv)msg='意願要填 A 到 E';
+    else if(!lv)msg='意願要填:有意願、觀望、低意願、無意願、買賣(沒有談過的不用匯入)';
     else if(!sum)msg='內容摘要是空的';
     else if(nx&&!nd)msg='下次跟進日格式不對';
     if(['拜訪','電話','LINE'].indexOf(m)<0)m='拜訪';
@@ -2383,7 +2444,7 @@ function downloadTemplate(){
   if(!po.length){toast('這個專案裡沒有你負責的地主,沒辦法產生範本。');return}
   var a=po[0],b=po[1]||po[0];
   var rows=[['日期','地主','方式','記錄人','內容摘要','意願','下次跟進日'],
-    [iso(TODAY),a.name,'拜訪',ROLE_LABEL[S.role],'願意了解方案,關切價格與稅負','B',iso(addDays(14))],
+    [iso(TODAY),a.name,'拜訪',ROLE_LABEL[S.role],'願意了解方案,關切價格與稅負','有意願',iso(addDays(14))],
     [iso(TODAY),b.name,'電話',ROLE_LABEL[S.role],'表示要與家人討論,暫無時程','C',iso(addDays(30))]];
   saveFile('土地開發_訪談匯入範本.csv',toCSV(rows),'匯入範本');
 }
@@ -2431,7 +2492,7 @@ function levelBar(by,total){
   return s+'</div>';
 }
 function levelText(by,total){
-  return LEVELS.map(function(l){return (l.k==='N'?'未接觸':l.k)+' '+Math.round(by[l.k]/total*100)+'%'}).join(' · ');
+  return LEVELS.map(function(l){return l.name+' '+Math.round(by[l.k]/total*100)+'%'}).join(' · ');
 }
 function weeklySVG(w){
   var max=Math.max(4,Math.max.apply(null,w.map(function(x){return x.n})));
@@ -2450,17 +2511,17 @@ function renderStats(){
   var st=stats(),cs=computeStats(),over=0;
   projOwners().forEach(function(o){var s=oState(o);if(s.next&&diffDays(s.next)<0)over++});
   var h='<div class="orow"><div><h1>統計</h1><p class="muted" style="margin:0">'+esc(PRJ[S.proj].name)+'的全區資料,隨訪談紀錄即時更新。</p></div>'+(S.role==='staff'?'':'<div class="tools"><button class="btn primary" type="button" data-exp="statsrpt"'+(dlState==='none'?' disabled':'')+'>匯出 PDF</button><button class="btn" type="button" data-exp="stats"'+(dlState==='none'?' disabled':'')+'>匯出 Excel</button></div>')+'</div>'+projSwitchHTML();
-  h+='<div class="kpis">'+kpi('地號數',st.n)+kpi('總面積',(st.total/1e4).toFixed(2)+' 公頃')+kpi('地主數',cs.ownerCount)+kpi('訪談次數(累計)',cs.ivCount)+kpi('近 30 天訪談',cs.recent30)+kpi('逾期跟進',over+' 位')+kpi('已成交地主',dealCount()+' 位')+kpi('特定工廠(*)',PP().filter(isFactory).length+' 筆')+'</div>';
+  h+='<div class="kpis">'+kpi('地號數',st.n)+kpi('總面積',(st.total/1e4).toFixed(2)+' 公頃')+kpi('地主數',cs.ownerCount)+kpi('訪談次數(累計)',cs.ivCount)+kpi('近 30 天訪談',cs.recent30)+kpi('逾期跟進',over+' 位')+kpi('已成交地主',dealCount()+' 位')+kpi('特定工廠(*)',PP().filter(isFactory).length+' 筆')+kpi('有他項權利',cs.lien+' 筆')+'</div>';
   h+='<div class="grid2">';
   var allBy={};LEVELS.forEach(function(l){allBy[l.k]=st.by[l.k].a});
   h+='<div class="panel"><h2>各區塊意願分布(以面積計)</h2>';
   [{name:'全區',by:allBy,total:st.total,n:st.n}].concat(cs.blocks).forEach(function(b){
-    var ab=Math.round((b.by.A+b.by.B)/b.total*100);
-    h+='<div style="margin-bottom:14px"><div class="orow"><b>'+b.name+'</b><span class="small muted">'+b.n+' 筆 · '+(b.total/1e4).toFixed(2)+' 公頃 · A+B 占比 '+ab+'%</span></div>'+levelBar(b.by,b.total)+'<div class="small muted" style="margin-top:4px">'+levelText(b.by,b.total)+'</div></div>';
+    var ab=Math.round((b.by.A+b.by.M)/b.total*100);
+    h+='<div style="margin-bottom:14px"><div class="orow"><b>'+b.name+'</b><span class="small muted">'+b.n+' 筆 · '+(b.total/1e4).toFixed(2)+' 公頃 · 有意願+買賣 占比 '+ab+'%</span></div>'+levelBar(b.by,b.total)+'<div class="small muted" style="margin-top:4px">'+levelText(b.by,b.total)+'</div></div>';
   });
   h+='</div>';
   h+='<div class="panel"><h2>近 8 週訪談次數</h2>'+weeklySVG(cs.weeks)+'<p class="small muted" style="margin:6px 0 0">每根長條標示該週起始日,最右邊是最近 7 天。</p></div>';
-  h+='<div class="panel"><h2>承辦人進度</h2><div class="tablewrap" style="margin-top:0"><table><thead><tr><th>承辦人</th><th>負責地主</th><th>已接觸</th><th>A+B 意願</th><th>逾期跟進</th><th>近 30 天訪談</th></tr></thead><tbody>';
+  h+='<div class="panel"><h2>承辦人進度</h2><div class="tablewrap" style="margin-top:0"><table><thead><tr><th>承辦人</th><th>負責地主</th><th>已接觸</th><th>有意願+買賣</th><th>逾期跟進</th><th>近 30 天訪談</th></tr></thead><tbody>';
   cs.asg.forEach(function(a){h+='<tr><td>承辦人'+a.a+'</td><td>'+a.owners+' 位</td><td>'+a.contacted+' 位</td><td>'+a.ab+' 位</td><td>'+(a.over?'<span class="over">'+a.over+' 位</span>':'0 位')+'</td><td>'+a.recent+' 次</td></tr>'});
   h+='</tbody></table></div></div>';
   h+='<div class="panel"><h2>下次跟進日的狀況(已接觸的地主)</h2><p class="small muted" style="margin:0 0 4px">已接觸 '+cs.contactedOwners+' 位地主,依各自的「下次跟進日」分成四類:</p>';
@@ -2469,12 +2530,9 @@ function renderStats(){
     h+='<div class="hb"><span><b>'+x[1]+'</b><br><span class="small muted">'+x[2]+'</span></span><div class="tr"><div style="width:'+w+'%;background:'+PAL.fu[x[0]]+'"></div></div><span class="n">'+n+' 位</span></div>';
   });
   h+='</div>';
-  h+='<div class="panel"><h2>地主身分類型</h2><div class="tablewrap" style="margin-top:0"><table><thead><tr><th>身分</th><th>地主數</th><th>持分面積</th><th>A+B 意願</th></tr></thead><tbody>';
+  h+='<div class="panel"><h2>地主身分類型</h2><div class="tablewrap" style="margin-top:0"><table><thead><tr><th>身分</th><th>地主數</th><th>持分面積</th><th>有意願+買賣</th></tr></thead><tbody>';
   Object.keys(cs.types).forEach(function(k){var t=cs.types[k];h+='<tr><td>'+esc(k)+'</td><td>'+t.n+' 位</td><td>'+(t.area/1e4).toFixed(2)+' 公頃</td><td>'+t.ab+' 位</td></tr>'});
   h+='</tbody></table></div></div>';
-  h+='<div class="panel"><h2>現況別</h2><div class="tablewrap" style="margin-top:0"><table><thead><tr><th>現況</th><th>地號數</th><th>面積</th><th>A+B 面積占比</th></tr></thead><tbody>';
-  Object.keys(cs.status).forEach(function(k){var t=cs.status[k];h+='<tr><td>'+esc(k)+'</td><td>'+t.n+' 筆</td><td>'+(t.area/1e4).toFixed(2)+' 公頃</td><td>'+Math.round(t.ab/t.area*100)+'%</td></tr>'});
-  h+='</tbody></table></div><p class="small muted" style="margin:8px 0 0">有他項權利的地號:'+cs.lien+' 筆。</p></div>';
   h+=statsExtraHTML();
   h+='</div>';
   el.innerHTML=h;
@@ -2504,7 +2562,7 @@ function renderProjects(){
     h+='<article class="pcard'+(pr.id===S.proj?' cur':'')+'"><div class="orow"><h2>'+esc(pr.name)+'</h2>'+statusControl(pr)+'</div>'
       +'<div class="muted small">'+esc(pr.type)+(pr.region?' · '+esc(pr.region):'')+' · '+pr.blocks.length+' 個區塊</div>'
       +levelBar(allBy,st.total)
-      +'<div class="pstats"><div><div class="k">地號數</div><div class="v">'+st.n+'</div></div><div><div class="k">總面積</div><div class="v">'+(st.total/1e4).toFixed(2)+' 公頃</div></div><div><div class="k">A+B 面積占比</div><div class="v">'+Math.round(st.ab/st.total*100)+'%</div></div></div>'
+      +'<div class="pstats"><div><div class="k">地號數</div><div class="v">'+st.n+'</div></div><div><div class="k">總面積</div><div class="v">'+(st.total/1e4).toFixed(2)+' 公頃</div></div><div><div class="k">有意願+買賣 面積占比</div><div class="v">'+Math.round(st.ab/st.total*100)+'%</div></div></div>'
       +'<div class="small muted">已接觸 '+Math.round(st.contact/st.total*100)+'% · 逾期跟進 '+(over?'<span class="over">'+over+' 位</span>':'0 位')+'</div>';
     if(manage){
       h+='<div><div class="small muted" style="margin:4px 0">承辦業務</div>'+staffPickerHTML(pr)+'</div>';
@@ -3351,7 +3409,7 @@ function zoneMixText(p,layer){
 }
 function zoneMixRows_(p){var o='';['cur','plan'].forEach(function(L){var t=zoneMixText(p,L);if(t!=='—')o+='<dt>'+ZLAYER_NAME_[L]+'</dt><dd>'+t+'</dd>'});return o}
 function zoneStatsHTML(pr,ps){
-  var L=zLayers_(pr);return (L.cur?zoneStatsLayer_(ps,'cur'):'')+(L.plan?zoneStatsLayer_(ps,'plan'):'');
+  var L=zLayers_(pr);return L.cur?zoneStatsLayer_(ps,'cur'):'';   /* 擬變更細部計畫的量測表不顯示 */
 }
 function zoneStatsLayer_(ps,layer){
   var by={},touch={},tot=0;
@@ -3422,11 +3480,11 @@ function createFromImport(opt){
   var regs=res.parcels.map(function(x){return x.region}).filter(Boolean);
   var usedA={};res.owners.forEach(function(ro){usedA[oMap[ro.name].asg[id]]=1});
   var staffList=asgList.slice().sort();
-  DB.projects.push({id:id,name:name,type:IM.opts.type,status:IM.opts.status,sec:groups[0].name,region:topOf(regs),staff:staffList,w:[1,0,0,0,0,0],blocks:blocks,schematic:!geo,geo:geo?{ctx:geo.ctx,ctxlab:geo.ctxlab,zones:geo.zones,dev:geo.dev,scale:geo.scale,zc:geo.zc}:undefined});
+  DB.projects.push({landChange:!!IM.opts.landChange,id:id,name:name,type:IM.opts.type,status:IM.opts.status,sec:groups[0].name,region:topOf(regs),staff:staffList,w:[1,0,0,0,0,0],blocks:blocks,schematic:!geo,geo:geo?{ctx:geo.ctx,ctxlab:geo.ctxlab,zones:geo.zones,dev:geo.dev,scale:geo.scale,zc:geo.zc}:undefined});
   ACCESS.admin.push(id);if(S.role==='lead'||silent)ACCESS.lead.push(id);
   if(silent){indexDB();return id}
   DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'新增專案:'+name,detail:added+' 筆地號、'+created+' 位新地主(其中 '+pendN+' 位姓名待確認)、'+matched+' 位沿用現有地主'+(bAttached?'、'+bAttached+' 筆建物(專案匯入)':'(專案匯入)')});
-  IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];IM.geo=null;geoReset();
+  IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.opts.landChange=undefined;IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];IM.geo=null;geoReset();
   indexDB();S.proj=id;resetFilters();buildMap();renderAll();pickStart();
   location.hash='#map';route();
   toast('已建立「'+name+'」:'+added+' 筆地號、'+res.owners.length+' 位地主'+(pendN?',其中 '+pendN+' 位姓名待確認':'')+'。');
@@ -3579,6 +3637,8 @@ function renderImResult(){
     +'<div class="field"><label for="im-type">開發類型</label><select id="im-type">'+['產業用地開發','工業區擴編','都市計畫變更','其他'].map(function(t){return opt(t,IM.opts.type,t)}).join('')+'</select></div></div>';
   h+='<div class="row2"><div class="field"><label for="im-status">狀態</label><select id="im-status">'+['規劃中','執行中'].map(function(t){return opt(t,IM.opts.status,t)}).join('')+'</select></div>'
     +'<div class="field"><label for="im-group">區塊分組</label><select id="im-group">'+opt('auto',IM.opts.group,'依段別分成區塊')+opt('single',IM.opts.group,'全部放在同一個區塊')+'</select></div></div>';
+  if(IM.opts.landChange===undefined)IM.opts.landChange=res.parcels.some(function(p){return !!(p.use||p.cat)});   /* 非都市土地的謄本會有使用分區和使用地類別;都市計畫區域是空白 */
+  h+='<label style="display:flex;align-items:center;gap:6px;font-size:14px;margin:8px 0 0"><input type="checkbox" id="im-lc"'+(IM.opts.landChange?' checked':'')+' style="width:auto"> 需要用地變更(非都市計畫區域)</label><p class="small muted" style="margin:2px 0 0">非都市計畫區域的土地才需要辦用地變更。不是的話請取消勾選。</p>';
   var selStaff=(IM.opts.staffSel&&IM.opts.staffSel.length?IM.opts.staffSel:staffIds(true));
   h+='<div class="field"><span class="lab">承辦業務(勾選這個專案的成員,地主會平均分配給他們)</span><details class="spicker" open><summary>已選 '+selStaff.length+' 位 <span class="muted small">(點開勾選)</span></summary><div class="spbox"><input type="search" class="pstaff-search" placeholder="搜尋業務姓名" aria-label="搜尋業務"><div class="splist">'+staffIds(true).map(function(x){return '<label class="sprow"><input type="checkbox" data-imstaff-cb="'+esc(x)+'"'+(selStaff.indexOf(x)>=0?' checked':'')+' style="width:auto"> 承辦人'+esc(x)+'</label>'}).join('')+'</div></div></details></div>';
   h+='<p class="small muted" style="margin:10px 0 0">將建立 '+groups.length+' 個區塊:'+groups.map(function(g){return esc(g.name)+'('+g.ps.length+' 筆)'}).join('、')+'。地圖形狀是依地號排成的示意圖,取得地籍圖檔後再換成真實圖形。</p>';
@@ -4267,31 +4327,67 @@ function renderDeeds(){
 }
 
 /* ---------- interview dialog ---------- */
-function openInterview(ownerIds,defOwner){
+function openInterview(ownerIds,defOwner,editIv){
   var dlg=$('#dlg-int'),so=$('#f-owner'),sl=$('#f-level');
+  S.editIv=editIv?editIv.id:null;
+  $('#int-title').textContent=editIv?'修改訪談':'新增訪談';
+  var sb=$('#int-form button[type=submit]');if(sb)sb.textContent=editIv?'儲存修改':'儲存訪談';
   so.innerHTML=ownerIds.map(function(id){return '<option value="'+id+'">'+esc(OWN[id].name)+'</option>'}).join('');
   so.value=defOwner||ownerIds[0];
   sl.innerHTML=LEVELS.filter(function(l){return l.k!=='N'}).map(function(l){return '<option value="'+l.k+'">'+lvl(l)+'</option>'}).join('');
-  var cur=oState(OWN[+so.value]).lv;sl.value=cur==='N'?'B':cur;
+  var cur=oState(OWN[+so.value]).lv;sl.value=cur==='N'?'A':cur;
   $('#f-date').value=iso(TODAY);$('#f-next').value=iso(addDays(14));
   $('#f-sum').value='';
   $('#f-tags').innerHTML=CONCERNS.map(function(x){return '<label class="chip" style="cursor:pointer"><input type="checkbox" value="'+x+'" style="width:auto"> '+x+'</label>'}).join('');var fo_=$('#f-tag-other');if(fo_){fo_.value='';fo_.hidden=true}
   $('#int-sub').textContent='記錄人:'+ME;
-  so.onchange=function(){var c=oState(OWN[+so.value]).lv;sl.value=c==='N'?'B':c};
+  so.onchange=function(){var c=oState(OWN[+so.value]).lv;sl.value=c==='N'?'A':c};
   sl.onchange=function(){if(sl.value==='E')$('#f-next').value='';else if(!$('#f-next').value)$('#f-next').value=iso(addDays(14))};
+  so.disabled=!!editIv;
+  if(editIv){
+    so.value=editIv.owner;sl.value=normLv_(editIv.level);$('#f-date').value=iso(editIv.date);$('#f-method').value=editIv.method||'拜訪';
+    $('#f-sum').value=editIv.summary||'';$('#f-next').value=editIv.next?iso(editIv.next):'';
+    $$('#f-tags input[type=checkbox]').forEach(function(x){x.checked=(editIv.tags||[]).some(function(t){return t===x.value||(x.value==='其他'&&t.indexOf('其他:')===0)})});
+    var fo=$('#f-tag-other'),ot=(editIv.tags||[]).filter(function(t){return t.indexOf('其他:')===0})[0];
+    if(fo&&ot){fo.hidden=false;fo.value=ot.slice(3)}
+    $('#int-sub').textContent='記錄人:'+editIv.by;
+  }
   if(!dlg.open)dlg.showModal();
+}
+function submitIvEdit_(){
+  var iv=findIv_(S.editIv);
+  if(!iv||!canEditIv_(iv)){toast('只能修改自己寫的訪談。');return}
+  var o=OWN[iv.owner],lv=$('#f-level').value,nx=$('#f-next').value,date=$('#f-date').value,sum=$('#f-sum').value.trim(),tags=typeof tagsVal_==='function'?tagsVal_():$$('#f-tags input:checked').map(function(x){return x.value});
+  if(!date||!sum){toast('日期和內容摘要都要填。');return}
+  iv.date=parseISO(date);iv.method=$('#f-method').value;iv.summary=sum;iv.level=lv;iv.next=nx?parseISO(nx):null;iv.tags=tags;
+  if(typeof apiSync==='function'&&iv.sid)apiSync('updateInterview',{projectId:iv.proj,id:iv.sid,date:date,method:iv.method,summary:sum,level:lv,next:nx,tags:tags});
+  DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'修改訪談:'+o.name+'('+PRJ[iv.proj].name+')',detail:'意願 '+LV[lv].name});
+  var back=S.ivBack;S.editIv=null;S.ivBack=null;$('#dlg-int').close();renderAll();
+  if(back)openOwner(back);
+  toast('已修改訪談。地圖與統計已更新。');
+}
+function deleteIv_(id){
+  var iv=findIv_(id);
+  if(!iv||!canEditIv_(iv)){toast('只能刪除自己寫的訪談。');return}
+  if(!window.confirm('確定刪除這筆訪談紀錄?\n\n'+fmt(iv.date)+' '+iv.method+':'+iv.summary.slice(0,40)+'\n\n刪除後,地主的意願會依前一筆訪談重新計算,無法復原。'))return;
+  var o=OWN[iv.owner],od=$('#dlg-owner'),reopen=od&&od.open;
+  DB.interviews=DB.interviews.filter(function(x){return x.id!==iv.id});
+  if(typeof apiSync==='function'&&iv.sid)apiSync('deleteInterview',{projectId:iv.proj,id:iv.sid});
+  DB.log.unshift({ts:new Date(),user:ROLE_LABEL[S.role],action:'刪除訪談:'+o.name+'('+PRJ[iv.proj].name+')',detail:fmt(iv.date)+' '+iv.method});
+  renderAll();if(reopen)openOwner(iv.owner);
+  toast('已刪除訪談。地圖與統計已更新。');
 }
 function submitInterview(e){
   e.preventDefault();
+  if(S.editIv){submitIvEdit_();return}
   var o=OWN[+$('#f-owner').value],prev=oState(o).lv,lv=$('#f-level').value,nx=$('#f-next').value,pn=PRJ[S.proj].name;
   var who=ME;
   DB.interviews.push({id:++DB.seq,owner:o.id,proj:S.proj,date:parseISO($('#f-date').value),method:$('#f-method').value,by:who,
     summary:$('#f-sum').value.trim(),level:lv,next:nx?parseISO(nx):null,tags:tagsVal_()});
-  apiSync('addInterview',{projectId:S.proj,ownerId:o._srv,date:$('#f-date').value,method:$('#f-method').value,summary:$('#f-sum').value.trim(),level:lv,next:nx,tags:tagsVal_()});
-  DB.log.unshift({ts:new Date(),user:who,action:'新增訪談:'+o.name+'('+pn+')',detail:'意願 '+(prev==='N'?'未接觸':prev+' '+LV[prev].name)+' → '+lv+' '+LV[lv].name});
+  var _niv=DB.interviews[DB.interviews.length-1];apiSync('addInterview',{projectId:S.proj,ownerId:o._srv,date:$('#f-date').value,method:$('#f-method').value,summary:$('#f-sum').value.trim(),level:lv,next:nx,tags:tagsVal_()}).then(function(r){if(r&&r.id)_niv.sid=r.id});
+  DB.log.unshift({ts:new Date(),user:who,action:'新增訪談:'+o.name+'('+pn+')',detail:'意願 '+LV[prev].name+' → '+LV[lv].name});
   $('#dlg-int').close();
   renderAll();
-  toast('已儲存訪談:'+o.name+' → '+lv+' '+LV[lv].name+'。地圖與統計已更新。');
+  toast('已儲存訪談:'+o.name+' → '+LV[lv].name+'。地圖與統計已更新。');
 }
 /* ---------- misc ---------- */
 var toastT;
@@ -4337,6 +4433,8 @@ document.addEventListener('click',function(e){
   }
   if(t.closest('[data-focus-clear]')){S.focusOwner=null;renderSide();paintMap();return}
   if((b=t.closest('[data-go]'))){goParcel(+b.dataset.go);return}
+  if((b=t.closest('[data-iv-edit]'))){var eiv=findIv_(b.dataset.ivEdit);if(!eiv||!canEditIv_(eiv)){toast('只能修改自己寫的訪談。');return}var od0=$('#dlg-owner');S.ivBack=(od0&&od0.open)?eiv.owner:null;if(od0&&od0.open)od0.close();openInterview([eiv.owner],eiv.owner,eiv);return}
+  if((b=t.closest('[data-iv-del]'))){deleteIv_(b.dataset.ivDel);return}
   if((b=t.closest('[data-int-owner]'))){var id=+b.dataset.intOwner;$('#dlg-owner').close();openInterview([id],id);return}
   if(t.closest('#add-int')){var p=DB.parcels[S.sel];openInterview(p.owners.map(function(po){return po.owner}));return}
   if((b=t.closest('[data-mode]'))){S.mode=b.dataset.mode;renderSide();paintMap();return}
@@ -4346,7 +4444,7 @@ document.addEventListener('click',function(e){
   if(t.closest('[data-im-dl-sample2]')){saveFile('土地開發_謄本整理範例.csv',toCSV(sampleRows2()),'謄本整理範例');return}
   if(t.closest('[data-im-sample]')){IM.text=sampleText();IM.map=null;processImport();renderImport();toast('已填入範例資料,並完成自動整理。');return}
   if(t.closest('[data-im-run]')){var tx2=$('#im-text');IM.text=tx2?tx2.value:IM.text;IM.map=null;processImport();renderImResult();return}
-  if(t.closest('[data-im-clear]')){geoReset();IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];renderImport();return}
+  if(t.closest('[data-im-clear]')){geoReset();IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.opts.landChange=undefined;IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];renderImport();return}
   if(t.closest('[data-deed-text]')){var dt=$('#deed-text');if(dt&&dt.value.trim())handleDeedText(dt.value,'貼上的謄本文字');else toast('請先貼上謄本文字。');return}
   if(t.closest('[data-deed-sample]')){IM.deed.msgs=[];sampleDeedDocs().forEach(function(x){var pages=[x[0].split(/\n/)];addDeedPages(pages,x[1])});deedToImport();renderDeedStatus();renderImResult();toast('已讀入 3 份範例謄本文字,並完成自動整理。');return}
   if((b=t.closest('[data-factory-save]'))){saveFactory(+b.dataset.factorySave);return}
@@ -4363,6 +4461,9 @@ document.addEventListener('click',function(e){
   if(t.closest('[data-route]')){openRoute();return}
   if((b=t.closest('[data-handover]'))){openHandover(b.dataset.handover);return}
   if(t.closest('[data-task-new]')){newTask();return}
+  if((b=t.closest('[data-task-edit]'))){openTaskEdit(+b.dataset.taskEdit);return}
+  if(t.closest('[data-te-save]')){saveTaskEdit_();return}
+  if(t.closest('[data-te-cancel]')){$('#dlg-task').close();S.editTask=null;return}
   if((b=t.closest('[data-task-del]'))){
     var dt=DB.tasks.filter(function(x){return x.id===+b.dataset.taskDel})[0];if(!dt)return;
     if(S.role==='staff'&&dt.by!==ME){toast('只能刪除自己建立的待辦。');return}
@@ -4373,11 +4474,20 @@ document.addEventListener('click',function(e){
   if((b=t.closest('[data-rp-period]'))){RP.period=b.dataset.rpPeriod;renderReports();return}
   if(t.closest('[data-rp-export]')){if(S.role==='staff')return;saveSheetsXlsx('土地開發_週月報_'+iso(TODAY)+'.xlsx',reportSheets_(),'週月報');return}
   if((b=t.closest('[data-cal-nav]'))){
-    var nv=+b.dataset.calNav,cm=calMonth().split('-'),dt=new Date(+cm[0],+cm[1]-1+nv,1);
-    if(nv===0){var nt=new Date(TODAY);dt=new Date(nt.getFullYear(),nt.getMonth(),1);TK.day=iso(TODAY)}
-    TK.month=dt.getFullYear()+'-'+p2(dt.getMonth()+1);renderTasks();return;
+    var nv=+b.dataset.calNav,cvw=TK.view||'month';
+    if(cvw==='month'){
+      var cm=calMonth().split('-'),dt=new Date(+cm[0],+cm[1]-1+nv,1);
+      if(nv===0){var nt=new Date(TODAY);dt=new Date(nt.getFullYear(),nt.getMonth(),1);TK.day=iso(TODAY)}
+      TK.month=dt.getFullYear()+'-'+p2(dt.getMonth()+1);
+    }else{
+      var cd=nv===0?new Date(TODAY):parseISO(TK.day||iso(TODAY));
+      if(nv!==0)cd.setDate(cd.getDate()+nv*(cvw==='week'?7:1));
+      TK.day=iso(cd);TK.month=cd.getFullYear()+'-'+p2(cd.getMonth()+1);
+    }
+    renderTasks();return;
   }
-  if((b=t.closest('[data-cal-day]'))){TK.day=b.dataset.calDay;renderTasks();return}
+  if((b=t.closest('[data-cal-view]'))){TK.view=b.dataset.calView;var cdv=parseISO(TK.day||iso(TODAY));TK.month=cdv.getFullYear()+'-'+p2(cdv.getMonth()+1);renderTasks();return}
+  if((b=t.closest('[data-cal-day]'))){TK.day=b.dataset.calDay;var cdd=parseISO(TK.day);if(TK.view!=='month'||true)TK.month=cdd.getFullYear()+'-'+p2(cdd.getMonth()+1);renderTasks();return}
   if((b=t.closest('[data-deal-save]'))){saveDeal(+b.dataset.dealSave);return}
   if((b=t.closest('[data-fam-save]'))){saveFamily(+b.dataset.famSave);return}
   if((b=t.closest('[data-task-add]'))){addTask(+b.dataset.taskAdd);return}
@@ -4464,11 +4574,12 @@ document.addEventListener('input',function(e){
     Array.prototype.forEach.call(box.querySelectorAll('.sprow'),function(l){l.style.display=(!qv||l.textContent.indexOf(qv)>=0)?'':'none'});
   }
   if(e.target.id==='ed-reg'){var sm=$('#ed-same'),rs2=$('#ed-res');if(sm&&sm.checked&&rs2)rs2.value=e.target.value}
-  if(e.target.id==='thr'){S.thr=+e.target.value;$('#thr-v').textContent=S.thr+'%';var st=stats(),abp=Math.round(st.ab/st.total*100),gap=S.thr-abp;$('#thr-msg').textContent=gap<=0?'A+B 面積占比已達門檻。':'A+B 面積占比 '+abp+'%,距門檻還差 '+gap+' 個百分點。'}
+  if(e.target.id==='thr'){S.thr=+e.target.value;$('#thr-v').textContent=S.thr+'%';var st=stats(),abp=Math.round(st.ab/st.total*100),gap=S.thr-abp;$('#thr-msg').textContent=gap<=0?'有意願+買賣 面積占比已達門檻。':'有意願+買賣 面積占比 '+abp+'%,距門檻還差 '+gap+' 個百分點。'}
 });
 document.addEventListener('change',function(e){
   if(e.target.id==='f-block-s'){S.block=e.target.value;paintMap()}
   if(e.target.getAttribute&&e.target.getAttribute('data-immap')){IM.map[e.target.getAttribute('data-immap')]=+e.target.value;processImport();renderImResult()}
+  if(e.target.id==='im-lc'){IM.opts.landChange=!!e.target.checked;return}
   if(e.target.id==='im-group'||e.target.id==='im-asg'||e.target.id==='im-type'||e.target.id==='im-status'){IM.opts[{'im-group':'group','im-asg':'asg','im-type':'type','im-status':'status'}[e.target.id]]=e.target.value;renderImResult()}
   if(e.target.id==='proj'){switchProject(e.target.value);if(!location.hash||location.hash==='#projects')location.hash='#map';route()}
   if(e.target.classList&&e.target.classList.contains('pswitch')){if(e.target.value!==S.proj)switchProject(e.target.value);return}
@@ -4530,7 +4641,7 @@ $('#role').addEventListener('change',function(e){
   toast('已切換為'+({admin:'管理者',lead:'專案負責人',staff:'承辦人員'})[S.role]+':'+ROLE_NOTE[S.role].split(':')[1]);
 });
 $('#reset').addEventListener('click',function(){
-  ACCESS=JSON.parse(ACCESS0);DB=makeDB();indexDB();buildCaseProject();S.proj=ACCESS[S.role][0];IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];resetFilters();buildMap();renderAll();pickStart();route();toast('已重設。');
+  ACCESS=JSON.parse(ACCESS0);DB=makeDB();indexDB();buildCaseProject();S.proj=ACCESS[S.role][0];IM.text='';IM.res=null;IM.map=null;IM.opts.name='';IM.opts.landChange=undefined;IM.deed={recs:[],msgs:[],files:[]};IM.deedBld=[];resetFilters();buildMap();renderAll();pickStart();route();toast('已重設。');
 });
 window.addEventListener('hashchange',route);
 
@@ -5142,7 +5253,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-11-24-e';
+var FRONT_VER='2026-11-26-a';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
@@ -5309,7 +5420,7 @@ async function adapt(data){
   SRV={own:{},par:{}};
   var PM={};
   data.projects.forEach(function(p){
-    var np={id:p['專案ID'],name:p['專案名稱'],type:p['開發類型']||'',status:p['狀態']||'規劃中',sec:'',region:'',staff:L_(p['承辦業務成員(姓名,逗號分開)']),w:[1,0,0,0,0,0],blocks:[{name:'全區',use:'',x0:40,w:920,y0:40,h:580,cols:1,rows:1}],schematic:true,rule:{headPct:num_(p['同意門檻-人數%'])||50,sharePct:num_(p['同意門檻-持分%'])||50},_geoId:p['圖資檔案ID(Drive)']||''};
+    var np={id:p['專案ID'],name:p['專案名稱'],type:p['開發類型']||'',status:p['狀態']||'規劃中',sec:'',region:'',staff:L_(p['承辦業務成員(姓名,逗號分開)']),w:[1,0,0,0,0,0],blocks:[{name:'全區',use:'',x0:40,w:920,y0:40,h:580,cols:1,rows:1}],schematic:true,rule:{headPct:num_(p['同意門檻-人數%'])||50,sharePct:num_(p['同意門檻-持分%'])||50},landChange:p['用地變更']==='是',_geoId:p['圖資檔案ID(Drive)']||''};
     db.projects.push(np);PM[np.id]=np;
   });
   data.owners.forEach(function(o,i){
@@ -5327,7 +5438,7 @@ async function adapt(data){
   data.buildings.forEach(function(r){(bdBy[r['地號ID']]=bdBy[r['地號ID']]||[]).push({no:r['建號'],addr:r['門牌']||'',area:num_(r['面積㎡']),use:r['主要用途']||'',done:r['完成日']||''})});
   var skipped=0;
   data.parcels.forEach(function(r){
-    var np={id:db.parcels.length,proj:r['專案ID'],no:cleanTxt_(r['地號']),sec:cleanTxt_(r['段別']||''),region:(r['縣市']||'')+(r['鄉鎮市區']||''),block:0,pts:null,cx:0,cy:0,area:num_(r['面積㎡']),use:r['使用分區']||'',cat:r['使用地類別']||'',value:num_(r['公告現值(元/㎡)']),status:'',lien:!!r['他項權利'],lienTxt:r['他項權利']||'',buildings:bdBy[r['地號ID']]||[],deedDate:r['謄本取得日期']||'',deedHistory:[],goneOwners:[],changed:r['謄本有異動']==='是',registryOnly:r['以清冊為準']==='是',changeNotes:String(r['異動說明']||'').split('\n').filter(Boolean),owners:[],factory:{on:r['特定工廠']==='是',name:r['工廠名稱']||''},constraints:[],checklist:{},surveys:[],prevValue:num_(r['前次移轉現值(元/㎡)']),declared:num_(r['當期申報地價(元/㎡)']),restrict:String(r['限制登記']||''),idx:num_(r['物價指數倍率'])||1,_srv:r['地號ID']};
+    var np={id:db.parcels.length,proj:r['專案ID'],no:cleanTxt_(r['地號']),sec:cleanTxt_(r['段別']||''),region:(r['縣市']||'')+(r['鄉鎮市區']||''),block:0,pts:null,cx:0,cy:0,area:num_(r['面積㎡']),use:r['使用分區']||'',cat:r['使用地類別']||'',value:num_(r['公告現值(元/㎡)']),status:'',lien:!!r['他項權利'],lienTxt:r['他項權利']||'',buildings:bdBy[r['地號ID']]||[],deedDate:r['謄本取得日期']||'',deedHistory:[],goneOwners:[],changed:r['謄本有異動']==='是',registryOnly:r['以清冊為準']==='是',changeNotes:String(r['異動說明']||'').split('\n').filter(Boolean),owners:[],factory:{on:r['特定工廠']==='是',name:r['工廠名稱']||'',st:r['工廠狀態']||''},constraints:[],checklist:{},surveys:[],prevValue:num_(r['前次移轉現值(元/㎡)']),declared:num_(r['當期申報地價(元/㎡)']),restrict:String(r['限制登記']||''),idx:num_(r['物價指數倍率'])||1,_srv:r['地號ID']};
     (shBy[r['地號ID']]||[]).forEach(function(sr){
       var n=SRV.own[sr['地主ID']];if(!n)return;
       var sh=normShare(sr['持分分數']),st=sr['狀態']||'現有',it={owner:n,share:sh?sh.txt:(sr['持分分數']||''),frac:sh?sh.f:(num_(sr['持分比例'])||0),reason:sr['登記原因']||'',rdate:sr['登記日期']||''};
@@ -5360,17 +5471,17 @@ async function adapt(data){
   var ivid=0;
   data.interviews.forEach(function(r){
     var n=SRV.own[r['地主ID']];if(!n)return;
-    db.interviews.push({id:++ivid,sid:r['訪談ID'],owner:n,proj:r['專案ID'],date:parseISO(r['日期']),method:r['方式']||'',by:r['記錄人']||'',summary:r['內容摘要']||'',level:r['意願']||'N',next:r['下次跟進日']?parseISO(r['下次跟進日']):null,tags:L_(r['關切標籤(逗號分開)'])});
+    db.interviews.push({id:++ivid,sid:r['訪談ID'],owner:n,proj:r['專案ID'],date:parseISO(r['日期']),method:r['方式']||'',by:r['記錄人']||'',summary:r['內容摘要']||'',level:normLv_(r['意願']||'N'),next:r['下次跟進日']?parseISO(r['下次跟進日']):null,tags:L_(r['關切標籤(逗號分開)'])});
   });
   (data.otherStates||[]).forEach(function(r){
     var n=SRV.own[r['地主ID']];if(!n)return;
-    db.interviews.push({id:++ivid,synthetic:true,owner:n,proj:r['專案ID'],date:parseISO(r['日期']),method:'',by:'',summary:'(不是你負責的地主,內容不顯示)',level:r['意願']||'N',next:r['下次跟進日']?parseISO(r['下次跟進日']):null,tags:[]});
+    db.interviews.push({id:++ivid,synthetic:true,owner:n,proj:r['專案ID'],date:parseISO(r['日期']),method:'',by:'',summary:'(不是你負責的地主,內容不顯示)',level:normLv_(r['意願']||'N'),next:r['下次跟進日']?parseISO(r['下次跟進日']):null,tags:[]});
   });
   db.seq=ivid;
   COMPANY_STAFF=['全體'].concat(data.people||[]);
   data.tasks.forEach(function(r){
     var n=r['地主ID']?SRV.own[r['地主ID']]:null;
-    db.tasks.push({id:++db.tid,sid:r['任務ID'],pid:r['專案ID']||'*',owner:n||null,title:r['內容'],assignee:r['負責人'],due:r['期限'],done:r['完成']==='是',by:r['建立者']||'',created:r['建立日期']||''});
+    db.tasks.push({id:++db.tid,sid:r['任務ID'],pid:r['專案ID']||'*',owner:n||null,title:r['內容'],assignee:r['負責人'],due:r['期限'],done:r['完成']==='是',by:r['建立者']||'',created:r['建立日期']||'',vis:String(r['可見者']||'').split('、').filter(Boolean)});
   });
   DB=db;
 }
@@ -5429,12 +5540,13 @@ function parcelExtraHTML(p){
   var un=p.owners.filter(function(po){return !agrees(OWN[po.owner],p.proj)}).map(function(po){var o=OWN[po.owner];return esc(o.name)+'('+lvl(LV[oState(o,p.proj).lv])+')'});
   var h='<h3>同意進度</h3><div class="ocard"><div class="small">同意 '+ag.agree+' / '+ag.heads+' 位(約 '+Math.round(ag.hp*100)+'%),持分合計 '+Math.round(ag.sp*100)+'% · '+(ok?'<span class="ok">已超過門檻</span>':'<span class="over">還沒達門檻</span>')+'</div>'
     +(un.length?'<div class="small" style="margin-top:4px">還沒同意:'+un.join('、')+'</div>':'')
-    +'<div class="small muted" style="margin-top:4px">「同意」指意願 A,或已簽意願書以上。門檻目前設為人數 '+rule.headPct+'%、持分 '+rule.sharePct+'% 以上,實際請依法務確認。</div></div>';
+    +'<div class="small muted" style="margin-top:4px">「同意」指意願是「有意願」或「買賣」,或已簽意願書以上。門檻目前設為人數 '+rule.headPct+'%、持分 '+rule.sharePct+'% 以上,實際請依法務確認。</div></div>';
   if(S.role!=='staff'){
     h+='<h3>特定工廠</h3><div class="ocard"><label style="display:flex;align-items:center;gap:6px;font-size:14px"><input type="checkbox" id="fc-on"'+((p.factory&&p.factory.on)?' checked':'')+' style="width:auto"> 特定工廠(地號後面標 *)</label>'
+      +'<div class="field"><label for="fc-st">工廠狀態</label><select id="fc-st">'+FACTORY_ST.map(function(x){return '<option'+(x===factoryStOf_(p)?' selected':'')+'>'+x+'</option>'}).join('')+'</select></div>'
       +'<div class="field"><label for="fc-name">工廠名稱</label><input type="text" id="fc-name" maxlength="100" value="'+esc((p.factory&&p.factory.name)||'')+'" placeholder="例:○○機械"></div>'
       +'<div class="actions"><button class="btn small primary" type="button" data-factory-save="'+p.id+'">儲存</button></div></div>';
-  }else if(isFactory(p))h+='<div class="small" style="margin-top:8px"><b>*</b> 特定工廠'+((p.factory&&p.factory.name)?':'+esc(p.factory.name):'')+'</div>';
+  }else if(isFactory(p))h+='<div class="small" style="margin-top:8px"><b>*</b> 特定工廠・'+esc(factoryStOf_(p))+((p.factory&&p.factory.name)?':'+esc(p.factory.name):'')+'</div>';
   if(S.role!=='staff'){
     h+='<h3>地價與限制登記</h3><div class="ocard">'
       +'<div class="field"><label for="pv-dec">當期申報地價(元/㎡)</label><input type="number" id="pv-dec" min="0" step="any" value="'+(p.declared||'')+'" placeholder="例:880"></div>'
@@ -5455,8 +5567,9 @@ document.addEventListener('click',function(e){
   var t=e.target;if(!t||!t.closest)return;var b=t.closest('[data-factory-save]');if(!b)return;
   var p=DB.parcels.filter(function(x){return x.id===+b.dataset.factorySave})[0];if(!p)return;
   var on=!!$('#fc-on').checked,name=($('#fc-name').value||'').trim();
-  p.factory={on:on,name:name};
-  apiSync('setFactory',{projectId:p.proj,parcelId:p._srv,on:on,name:name});
+  var fst=($('#fc-st')||{}).value||'未納管';
+  p.factory={on:on,name:name,st:fst};
+  apiSync('setFactory',{projectId:p.proj,parcelId:p._srv,on:on,name:name,status:fst});
   renderAll();toast('已儲存特定工廠設定。');
 });
 document.addEventListener('click',function(e){
@@ -5671,10 +5784,10 @@ function reportSheets_(){
 /* 統計:摘要 / 意願分布 / 區塊進度 / 承辦人 各一頁 */
 function statsSheets_(){
   var st=stats(),cs=computeStats(),pct=function(a,b){return b?Math.round(a/b*100):0};
-  var sum=[['項目','數值'],['專案',PRJ[S.proj].name],['地號數',st.n],['總面積(公頃)',Number((st.total/1e4).toFixed(2))],['地主數',cs.ownerCount],['訪談次數(累計)',cs.ivCount],['近 30 天訪談',cs.recent30],['已接觸面積占比(%)',pct(st.contact,st.total)],['A+B 面積占比(%)',pct(st.ab,st.total)]];
+  var sum=[['項目','數值'],['專案',PRJ[S.proj].name],['地號數',st.n],['總面積(公頃)',Number((st.total/1e4).toFixed(2))],['地主數',cs.ownerCount],['訪談次數(累計)',cs.ivCount],['近 30 天訪談',cs.recent30],['已接觸面積占比(%)',pct(st.contact,st.total)],['有意願+買賣 面積占比(%)',pct(st.ab,st.total)]];
   var lvr=[['意願','地號數','面積占比(%)']];LEVELS.forEach(function(l){lvr.push([lvl(l),st.by[l.k].n,pct(st.by[l.k].a,st.total)])});
   var sheets=[{name:'摘要',rows:sum},{name:'意願分布',rows:lvr}];
-  if(cs.blocks&&cs.blocks.length){var bl=[['區塊','A+B 面積占比(%)']];cs.blocks.forEach(function(b){bl.push([b.name,pct(b.by.A+b.by.B,b.total)])});sheets.push({name:'區塊進度',rows:bl})}
+  if(cs.blocks&&cs.blocks.length){var bl=[['區塊','有意願+買賣 面積占比(%)']];cs.blocks.forEach(function(b){bl.push([b.name,pct(b.by.A+b.by.M,b.total)])});sheets.push({name:'區塊進度',rows:bl})}
   if(cs.asg&&cs.asg.length){var as=[['承辦人','負責地主數','已接觸地主數','逾期跟進']];cs.asg.forEach(function(a){as.push([a.a||'(未指定)',a.owners,a.contacted,a.over])});sheets.push({name:'承辦人',rows:as})}
   return sheets;
 }
@@ -5993,7 +6106,7 @@ document.addEventListener('click',function(e){
     return;
   }
   if(t.closest('[data-dx-tpl]')){
-    saveRowsXlsx('土地開發_訪談匯入範本.xlsx',[DX_HEAD,[iso(new Date()),'(地主姓名,要和系統內一致)','拜訪','','(這次談了什麼)','B',iso(new Date(Date.now()+7*864e5)),'價格、稅負']],'訪談匯入範本','匯入範本');
+    saveRowsXlsx('土地開發_訪談匯入範本.xlsx',[DX_HEAD,[iso(new Date()),'(地主姓名,要和系統內一致)','拜訪','','(這次談了什麼)','有意願',iso(new Date(Date.now()+7*864e5)),'價格、稅負']],'訪談匯入範本','匯入範本');
     return;
   }
   if(t.closest('[data-dx-clear]')){DX.text='';DX.check=null;DX.rows=null;DX.msg='';renderData();return}
@@ -6068,7 +6181,7 @@ async function createFromImport(opt){
   var parcels=res.parcels.map(function(p){return {region:p.region||'',sec:p.sec||'',no:p.no,area:p.area||0,use:p.use||'',cat:p.cat||'',value:p.value||0,lien:p.lien?(p.lienTxt||'有'):'',deedDate:printOf[(p.sec||'')+'|'+p.no]||'',owners:p.owners.map(function(o){return {k:idx[o.name],share:o.share?o.share.txt:'',frac:o.share?o.share.f:0,reason:o.reason||'',rdate:o.rdate||''}})}});
   CP.busy=true;var btn=$('[data-im-create]');if(btn){btn.disabled=true;btn.textContent='建立中…'}
   try{
-    var r=await api('createProject',{projectId:target||undefined,name:name,type:IM.opts.type||'其他',status:IM.opts.status||'規劃中',staff:target?[]:staff,owners:owners,parcels:parcels});
+    var r=await api('createProject',{landChange:!target&&IM.opts.landChange===true,projectId:target||undefined,name:name,type:IM.opts.type||'其他',status:IM.opts.status||'規劃中',staff:target?[]:staff,owners:owners,parcels:parcels});
     var geoMsg='';
     if(CB.items.length){
       var fin=cbFinal_();
@@ -6364,20 +6477,21 @@ function openProjEdit(pid){
     +'<div class="field"><label for="pe-type">開發類型</label><select id="pe-type">'+(pr.type?'':'<option value="">請選擇</option>')+types.map(function(t){return '<option'+(t===pr.type?' selected':'')+'>'+esc(t)+'</option>'}).join('')+'</select></div>'
     +'<div class="row2"><div class="field"><label for="pe-head">同意門檻:人數 %</label><input type="number" id="pe-head" min="1" max="100" step="any" value="'+pr.rule.headPct+'"></div>'
     +'<div class="field"><label for="pe-share">同意門檻:持分 %</label><input type="number" id="pe-share" min="1" max="100" step="any" value="'+pr.rule.sharePct+'"></div></div>'
+    +'<label style="display:flex;align-items:center;gap:6px;font-size:14px;margin:0 0 6px"><input type="checkbox" id="pe-lc"'+(pr.landChange?' checked':'')+' style="width:auto"> 需要用地變更(非都市計畫區域)</label>'
     +'<p class="small muted" style="margin:0 0 10px">門檻填 1 到 100 的數字。</p>'
     +'<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" type="button" data-close>取消</button><button class="btn primary" type="button" data-pe-save="'+esc(pid)+'">儲存</button></div>';
   dlg.showModal();
 }
 async function saveProjEdit(pid,btn){
   var pr=PRJ[pid];if(!pr)return;
-  var name=($('#pe-name').value||'').trim(),type=$('#pe-type').value,st=$('#pe-status').value,hp=Number($('#pe-head').value),sp=Number($('#pe-share').value);
+  var name=($('#pe-name').value||'').trim(),type=$('#pe-type').value,st=$('#pe-status').value,hp=Number($('#pe-head').value),sp=Number($('#pe-share').value),lc=!!($('#pe-lc')||{}).checked;
   if(!name){toast('請填專案名稱。');return}
   if(!type){toast('請選擇開發類型。');return}
   if(!(hp>=1&&hp<=100)||!(sp>=1&&sp<=100)){toast('同意門檻要填 1 到 100 的數字。');return}
-  if(name===pr.name&&type===pr.type&&st===(pr.status||'規劃中')&&hp===pr.rule.headPct&&sp===pr.rule.sharePct){toast('沒有任何變更。');return}
+  if(name===pr.name&&type===pr.type&&st===(pr.status||'規劃中')&&hp===pr.rule.headPct&&sp===pr.rule.sharePct&&lc===!!pr.landChange){toast('沒有任何變更。');return}
   btn.disabled=true;btn.textContent='儲存中…';
   try{
-    var r=await api('updateProject',{projectId:pid,name:name,type:type,status:st,headPct:hp,sharePct:sp});
+    var r=await api('updateProject',{projectId:pid,name:name,type:type,status:st,headPct:hp,sharePct:sp,landChange:lc});
     $('#dlg-proj').close();await refreshData();renderAdmin();
     toast('已更新專案「'+r.name+'」'+(r.folder==='renamed'?'(Drive 資料夾已一併改名)':'')+(r.folder==='none'?'(找不到專案的 Drive 資料夾,沒有改名)':'')+'。');
   }catch(e){
@@ -6749,7 +6863,7 @@ function loadMeetings(){
     MT.err=e.userMessage||e.message;
   }).then(function(){MT.loading=false;renderMeetings()});
 }
-function mtPeopleOf(d,pid){var p=(d.projects||[]).filter(function(x){return x.id===pid})[0];return p?p.people:[]}
+function mtPeopleOf(d,pid){if(!pid)return ['全體'].concat(d.people||[]);var p=(d.projects||[]).filter(function(x){return x.id===pid})[0];return p?p.people:[]}
 function mtFormHTML(d){
   var f=MT.form,people=d.people||[];
   var h='<div class="panel" style="margin-top:12px"><h2>'+(f.id?'修改會議紀錄':'新增會議紀錄')+'</h2>';
@@ -6759,11 +6873,11 @@ function mtFormHTML(d){
     +'<input type="text" id="mt-other" value="'+esc(f.other)+'" placeholder="其他出席者,用頓號分開" aria-label="其他出席者" style="margin-top:8px"></div>';
   h+='<div class="field"><label for="mt-disc">討論事項</label><textarea id="mt-disc" rows="6">'+esc(f.disc)+'</textarea><div class="small muted" style="margin-top:4px">請勿填身分證字號、電話、地址、出價。</div></div>';
   h+='<div class="field"><label for="mt-dec">決議</label><textarea id="mt-dec" rows="4">'+esc(f.dec)+'</textarea></div>';
-  if((d.projects||[]).length){
+  {
     h+='<h3>待辦(選填)</h3>';
     f.tasks.forEach(function(t,i){
       h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><input type="text" data-mt-t="'+i+':title" value="'+esc(t.title)+'" placeholder="待辦內容" aria-label="待辦內容" maxlength="200" style="flex:2 1 220px">'
-        +'<select data-mt-t="'+i+':projectId" aria-label="專案" style="flex:1 1 120px">'+d.projects.map(function(p){return '<option value="'+esc(p.id)+'"'+(t.projectId===p.id?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select>'
+        +'<select data-mt-t="'+i+':projectId" aria-label="專案" style="flex:1 1 120px"><option value=""'+(!t.projectId?' selected':'')+'>不分專案</option>'+(d.projects||[]).map(function(p){return '<option value="'+esc(p.id)+'"'+(t.projectId===p.id?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select>'
         +'<select data-mt-t="'+i+':assignee" aria-label="負責人" style="flex:1 1 110px"><option value="">我自己</option>'+mtPeopleOf(d,t.projectId).map(function(n){return '<option value="'+esc(n)+'"'+(t.assignee===n?' selected':'')+'>'+esc(n)+'</option>'}).join('')+'</select>'
         +'<input type="date" data-mt-t="'+i+':due" value="'+esc(t.due)+'" aria-label="期限" style="flex:1 1 140px"><button class="btn small" type="button" data-mt-deltask="'+i+'">移除</button></div>';
     });
@@ -6816,7 +6930,7 @@ document.addEventListener('click',function(e){
     renderMeetings();focusForm();return;
   }
   if(t.closest('[data-mt-cancel]')){MT.form=null;renderMeetings();return}
-  if(t.closest('[data-mt-addtask]')){if(MT.form&&d&&d.projects.length){MT.form.tasks.push({title:'',projectId:d.projects[0].id,assignee:'',due:''});renderMeetings()}return}
+  if(t.closest('[data-mt-addtask]')){if(MT.form&&d){MT.form.tasks.push({title:'',projectId:'',assignee:'',due:''});renderMeetings()}return}
   if((b=t.closest('[data-mt-deltask]'))){if(MT.form){MT.form.tasks.splice(+b.dataset.mtDeltask,1);renderMeetings()}return}
   if((b=t.closest('[data-mt-save]'))){
     var f=MT.form;if(!f||MT.saving)return;
@@ -8614,9 +8728,9 @@ function renderProjects(){
     LEVELS.forEach(function(l){allBy[l.k]=st.by[l.k].a});
     h+='<article class="pcard'+(pr.id===S.proj?' cur':'')+'"><div class="orow"><h2>'+esc(pr.name)+'</h2>'+statusControl(pr)+'</div>'
       +'<div class="orow"><div class="muted small">'+esc(pr.type)+(pr.region?' · '+esc(pr.region):'')+' · '+pr.blocks.length+' 個區塊</div>'
-      +(I.over?'<span class="flag bad">逾期跟進 '+I.over+' 位</span>':'<span class="flag ok">進度正常</span>')+'</div>'
+      +(I.over?'<span class="flag bad">逾期跟進 '+I.over+' 位</span>':'<span class="flag ok">進度正常</span>')+(pr.landChange?'<span class="flag">需用地變更</span>':'')+'</div>'
       +levelBar(allBy,st.total)
-      +'<div class="pstats"><div><div class="k">地號數</div><div class="v">'+st.n+'</div></div><div><div class="k">總面積</div><div class="v">'+(st.total/1e4).toFixed(2)+' 公頃</div></div><div><div class="k">A+B 面積占比</div><div class="v">'+Math.round(st.ab/st.total*100)+'%</div></div></div>'
+      +'<div class="pstats"><div><div class="k">地號數</div><div class="v">'+st.n+'</div></div><div><div class="k">總面積</div><div class="v">'+(st.total/1e4).toFixed(2)+' 公頃</div></div><div><div class="k">有意願+買賣 面積占比</div><div class="v">'+Math.round(st.ab/st.total*100)+'%</div></div></div>'
       +'<div class="small muted">已接觸 '+Math.round(st.contact/st.total*100)+'%'+(I.exp?' · 謄本過期 <span class="over">'+I.exp+' 筆</span>':'')+'</div>';
     if(manage)h+='<div><div class="small muted" style="margin:4px 0">承辦業務</div>'+staffPickerHTML(pr)+'</div>';
     else h+='<div class="small muted">承辦業務:'+pr.staff.map(function(x){return '承辦人'+x}).join('、')+'</div>';
