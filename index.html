@@ -4199,7 +4199,9 @@ function buildUpdateItems(){
         if(hit){
           if(hit.rename)add('confirm','owner-rename','姓名更正:'+o.name+' → '+hit.n.key+'(遮蔽證號相同、姓氏不同,請確認是同一人)',{ownerId:o.id,newName:hit.n.key,e:hit.n.e,key:hit.n.key,split:false});
           var ha=String(hit.n.e.addr||'').replace(/\s+/g,''),oa=String(regOf(o)||'').replace(/\s+/g,'');
-          if(!hit.rename&&ha&&ha!==oa)add('confirm','addr',o.name+' 戶籍地 '+(regOf(o)||'(未填)')+' → '+hit.n.e.addr+'(謄本上的住址)',{ownerId:o.id,val:hit.n.e.addr});
+          if(!hit.rename&&ha&&ha!==oa)add('confirm','addr',o.name+' 戶籍地 '+(regOf(o)||'(未填)')+' → '+hit.n.e.addr+'(謄本上的住址)',{ownerId:o.id,val:hit.n.e.addr,ename:hit.n.e.name,eid:hit.n.e.id});
+          if(ha&&ha===oa){UP.addrSame=UP.addrSame||{};UP.addrSame[o.id]=(UP.addrSame[o.id]||0)+1}
+
           var sh=normShare(hit.n.e.share);
           if(sh&&Math.abs(sh.f-po.frac)>0.001)add('confirm','share',o.name+' 持分 '+po.share+' → '+sh.txt,{ownerId:o.id,share:sh});
         }else add('confirm','owner-gone',o.name+' 已不在新謄本的所有權人名單',{ownerId:o.id,gone:'transfer',gdate:latest.date,reason:latest.reason});
@@ -4212,6 +4214,7 @@ function buildUpdateItems(){
     }
     if(UP.items.length===n0)UP.same++;
   });
+  addrPost_();
   if(matched.length)UP.items.push({id:++UP.seq,cat:'auto',kind:'deed-date',pid:pid,parcel:null,ids:matched,dates:UP.dateOf,text:matched.length+' 筆地號:更新謄本取得日期(依謄本上的列印日期)',applied:false,on:true});
 }
 function addUpdatePages(pages,name){
@@ -4230,7 +4233,7 @@ async function handleUpdateFiles(fileList){
     var f=files[i];
     var fk2=f.name+'|'+f.size+'|'+(f.lastModified||0);UP.keys=UP.keys||[];
     if(UP.keys.indexOf(fk2)>=0){UP.msgs.push('「'+f.name+'」已經讀過了');continue}UP.keys.push(fk2);
-    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;toast('辨識所有權人住址中,請稍候(約需半分鐘)…');await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_));var na_=0,nt_=0;UP.recs.filter(function(x){return x.fileName===f.name}).forEach(function(x){(x.rec.ownership||[]).forEach(function(e){nt_++;if(e.addr)na_++})});UP.msgs.push('「'+f.name+'」住址辨識:'+nt_+' 位所有權人,讀到住址 '+na_+' 位')}}
+    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;var box_=$('#deeds-page .card');if(box_&&!$('#deed-status')){var ds_=document.createElement('div');ds_.id='deed-status';box_.appendChild(ds_)}if($('#deed-status'))$('#deed-status').innerHTML='<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">⏳ 正在辨識「'+esc(f.name)+'」的所有權人住址,請不要關閉頁面…</div>';await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_));var na_=0,nt_=0;UP.recs.filter(function(x){return x.fileName===f.name}).forEach(function(x){(x.rec.ownership||[]).forEach(function(e){nt_++;if(e.addr)na_++})});UP.msgs.push('「'+f.name+'」住址辨識:'+nt_+' 位所有權人,讀到住址 '+na_+' 位')}}
     catch(err){UP.msgs.push('「'+f.name+'」讀取失敗:'+(err&&err.message?err.message:err)+'。可以改用「貼上謄本文字」。')}
   }
   buildUpdateItems();renderDeeds();
@@ -4265,7 +4268,7 @@ function applyUpdateGroup(cat){
   if(S.role==='staff'){toast('只有專案負責人以上可以套用更新。');return}
   var list=UP.items.filter(function(x){return x.cat===cat&&x.on&&!x.applied});
   if(!list.length){toast('這一組沒有勾選要套用的項目。');return}
-  var order=['area','value','use','cat','declared','prev','restrict','lien-add','lien-clear','addr','share','owner-add','owner-gone','parcel-add','deed-date'];
+  var order=['area','value','use','cat','declared','prev','restrict','lien-add','lien-clear','addr','addr-split','share','owner-add','owner-gone','parcel-add','deed-date'];
   list.sort(function(a,b){return order.indexOf(a.kind)-order.indexOf(b.kind)});
   var touched={},blocked=0,missingText=0,addedParcels=0,today=iso(TODAY),n=0;
   function mark(p,t,flag){var x=touched[p.id]=touched[p.id]||{p:p,t:[]};if(t)x.t.push(t);if(flag){p.changed=true;p.changeNotes.unshift(today+' '+t)}}
@@ -5296,7 +5299,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-12-08-d';
+var FRONT_VER='2026-12-08-f';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
@@ -6296,6 +6299,27 @@ function mergeDeedOwners_(list){
   return out;
 }
 // 新謄本裡的這個人,在系統裡是不是本來就有(沿用同一位地主,不重複建立)
+// 同一位地主在不同地號的謄本住址不一樣 → 住址不同就是不同的人:多數住址留在原本那位,其他的分給新的一位
+function addrPost_(){
+  var nz=function(v){return String(v||'').normalize('NFKC').replace(/\s+/g,'').replace(/臺/g,'台')};
+  var by={},used=UP.usedK={};
+  UP.items.forEach(function(it){if(it.kind==='addr')(by[it.ownerId]=by[it.ownerId]||[]).push(it)});
+  Object.keys(by).forEach(function(oid){
+    var items=by[oid],o=OWN[oid],cur=nz(regOf(o)),same=(UP.addrSame&&UP.addrSame[oid])||0,cnt={},win;
+    items.forEach(function(it){var k=nz(it.val);cnt[k]=(cnt[k]||0)+1});
+    if(cur&&same>0)win=cur;
+    else win=Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a]})[0];
+    if(Object.keys(cnt).length===1&&win===Object.keys(cnt)[0]&&!(cur&&same>0))return;   // 全部一致:只是更新這位的住址
+    var names={};
+    items.forEach(function(it){
+      var k=nz(it.val);if(k===win)return;
+      if(!names[k])names[k]=uniqueOwnerKey_(o.name,used);
+      var pn=(PP().filter(function(x){return x.id===it.parcel})[0]||{}).no||'';
+      it.kind='addr-split';it.newName=names[k];
+      it.text='地號 '+pn+':'+o.name+' 的謄本住址是「'+it.val+'」,和同一位的其他地號不同,依住址分成不同的人(新增 '+names[k]+',這筆地號改掛到他名下;訪談紀錄仍留在原本那位)';
+    });
+  });
+}
 function uniqueOwnerKey_(key,used){
   if(!DB.owners.some(function(x){return x.name===key})&&!used[key]){used[key]=1;return key}
   var base=String(key).replace(/\(\d+\)$/,''),n=2;while(DB.owners.some(function(x){return x.name===base+'('+n+')'})||used[base+'('+n+')'])n++;
@@ -6330,6 +6354,7 @@ async function applyUpdateGroup(cat){
     var p=(it.parcel!==null&&it.parcel!==undefined)?DB.parcels[it.parcel]:null,b={kind:it.kind,text:it.text,parcelId:p?p._srv:undefined};
     if(it.kind==='area'||it.kind==='value'||it.kind==='use'||it.kind==='cat'||it.kind==='declared'||it.kind==='prev'||it.kind==='restrict'||it.kind==='lien-add')b.val=it.val;
     else if(it.kind==='addr'){b.ownerId=OWN[it.ownerId]._srv;b.val=it.val}
+    else if(it.kind==='addr-split'){b.ownerId=OWN[it.ownerId]._srv;b.newName=it.newName;b.name=it.ename;b.id=it.eid;b.val=it.val}
     else if(it.kind==='share'){b.ownerId=OWN[it.ownerId]._srv;b.share=it.share.txt;b.frac=it.share.f}
     else if(it.kind==='owner-add'){var sh=it.share||approxShare(1/((p?p.owners.length:0)+1));b.owner={key:(function(oid){return oid?it.key:uniqueOwnerKey_(it.key,usedK_)})(existingOwnerId_(it.e,it.key)),name:it.e.name,id:it.e.id||'',addr:it.e.addr||'',ownerId:existingOwnerId_(it.e,it.key)};b.share=sh.txt;b.frac=sh.f;b.reason=it.e.reason||'';b.rdate=normRocDate(it.e.date)||''}
     else if(it.kind==='owner-rename'&&it.split){b.kind='owner-split';b.ownerId=OWN[it.ownerId]._srv;b.owner={key:it.key,name:it.e.name,id:it.e.id||'',addr:it.e.addr||'',ownerId:existingOwnerId_(it.e,it.key)}}
@@ -6469,14 +6494,14 @@ async function ocrDeedAddresses(f,items){
   if(!strips.length)return;
   IM.deed.info=IM.deed.info||[];
   var st=$('#deed-status'),all=[];
-  if(st)st.innerHTML='<div class="small muted" style="margin-top:6px">辨識住址中(第一次要載入辨識元件,約需半分鐘)…</div>';
+  if(st)st.innerHTML='<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">⏳ 辨識住址中(第一次要載入辨識元件,約需半分鐘)…</div>';
   var workers=window.__OCR_TEST?[null,null,null]:await ocrPool(Math.min(ocrWorkerCount(),strips.length)),nxt=0,done=0;
   all=new Array(strips.length);
   // 多個工人同時辨識,每個一次拿一條;結果依原本順序放回
   await Promise.all(workers.map(async function(wk){
     while(nxt<strips.length){
       var i=nxt++;all[i]=await ocrStripTexts(strips[i],wk);done++;
-      if(st)st.innerHTML='<div class="small muted" style="margin-top:6px">辨識住址 '+done+' / '+strips.length+'…</div>';
+      if(st)st.innerHTML='<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">⏳ 辨識住址 '+done+' / '+strips.length+'(已完成 '+Math.round(done*100/strips.length)+'%)…</div>';
     }
   }));
   // 住址太長時,謄本會把最後幾個字折到下一行,變成另一張圖(沒有「住址」兩字、讀不出完整地址):併回上一條住址
