@@ -4191,15 +4191,15 @@ function buildUpdateItems(){
     else if(!liens&&p.lien)add('confirm','lien-clear','他項權利已塗銷(新謄本沒有他項權利)',{});
     if(r.ownership&&r.ownership.length){
       var newE=r.ownership.map(function(e){return {key:deedDisp(e),e:e}}),used={},latest=latestEntry(r.ownership),hits=[];
-      p.owners.forEach(function(po,pi){hits[pi]=null;var o=OWN[po.owner];newE.forEach(function(n,i){var s0=normShare(n.e.share);if(!hits[pi]&&!used[i]&&s0&&Math.abs(s0.f-po.frac)<=0.001&&ownerSame_(o,n)){hits[pi]={n:n,rename:false};used[i]=1}})});
-      p.owners.forEach(function(po,pi){if(hits[pi])return;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerSame_(o,n)){hits[pi]={n:n,rename:false};used[i]=1}})});
+      p.owners.forEach(function(po,pi){hits[pi]=null;var o=OWN[po.owner];newE.forEach(function(n,i){var s0=normShare(n.e.share);if(!hits[pi]&&!used[i]&&s0&&Math.abs(s0.f-po.frac)<=0.001&&ownerSame_(o,n,true)){hits[pi]={n:n,rename:false};used[i]=1}})});
+      p.owners.forEach(function(po,pi){if(hits[pi])return;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerSame_(o,n,true)){hits[pi]={n:n,rename:false};used[i]=1}})});
       p.owners.forEach(function(po,pi){if(hits[pi])return;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerIdOnly_(o,n)){hits[pi]={n:n,rename:true};used[i]=1}})});
       p.owners.forEach(function(po,pi){
         var o=OWN[po.owner],hit=hits[pi];
         if(hit){
           if(hit.rename)add('confirm','owner-rename','姓名更正:'+o.name+' → '+hit.n.key+'(遮蔽證號相同、姓氏不同,請確認是同一人)',{ownerId:o.id,newName:hit.n.key,e:hit.n.e,key:hit.n.key,split:false});
           var ha=String(hit.n.e.addr||'').replace(/\s+/g,''),oa=String(regOf(o)||'').replace(/\s+/g,'');
-          if(!hit.rename&&ha&&oa&&ha!==oa)add('confirm','addr',o.name+' 戶籍地 '+regOf(o)+' → '+hit.n.e.addr+'(謄本上的住址)',{ownerId:o.id,val:hit.n.e.addr});
+          if(!hit.rename&&ha&&ha!==oa)add('confirm','addr',o.name+' 戶籍地 '+(regOf(o)||'(未填)')+' → '+hit.n.e.addr+'(謄本上的住址)',{ownerId:o.id,val:hit.n.e.addr});
           var sh=normShare(hit.n.e.share);
           if(sh&&Math.abs(sh.f-po.frac)>0.001)add('confirm','share',o.name+' 持分 '+po.share+' → '+sh.txt,{ownerId:o.id,share:sh});
         }else add('confirm','owner-gone',o.name+' 已不在新謄本的所有權人名單',{ownerId:o.id,gone:'transfer',gdate:latest.date,reason:latest.reason});
@@ -4230,7 +4230,7 @@ async function handleUpdateFiles(fileList){
     var f=files[i];
     var fk2=f.name+'|'+f.size+'|'+(f.lastModified||0);UP.keys=UP.keys||[];
     if(UP.keys.indexOf(fk2)>=0){UP.msgs.push('「'+f.name+'」已經讀過了');continue}UP.keys.push(fk2);
-    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;toast('辨識所有權人住址中,請稍候(約需半分鐘)…');await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_))}}
+    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;toast('辨識所有權人住址中,請稍候(約需半分鐘)…');await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_));var na_=0,nt_=0;UP.recs.filter(function(x){return x.fileName===f.name}).forEach(function(x){(x.rec.ownership||[]).forEach(function(e){nt_++;if(e.addr)na_++})});UP.msgs.push('「'+f.name+'」住址辨識:'+nt_+' 位所有權人,讀到住址 '+na_+' 位')}}
     catch(err){UP.msgs.push('「'+f.name+'」讀取失敗:'+(err&&err.message?err.message:err)+'。可以改用「貼上謄本文字」。')}
   }
   buildUpdateItems();renderDeeds();
@@ -5296,7 +5296,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-12-08-c';
+var FRONT_VER='2026-12-08-d';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
@@ -6268,10 +6268,10 @@ function ownerIdOnly_(o,n){
   var a=maskKey_(o.name,o.idno),b=maskKey_(n.e.name,n.e.id);
   return !!(a&&b&&a.split('|')[1]&&a.split('|')[1]===b.split('|')[1]&&a.split('|')[0]!==b.split('|')[0]);
 }
-function ownerSame_(o,n){
+function ownerSame_(o,n,noAddr){
   var a=maskKey_(o.name,o.idno),b=maskKey_(n.e.name,n.e.id);
   if(n.e.manager&&String(o.name||'').replace(/臺/g,'台').indexOf(String(n.e.manager).replace(/臺/g,'台'))>=0)return true;   // 公有地:清冊登記的是管理者
-  if(a&&b){if(a!==b)return false;var nz=function(v){return String(v||'').normalize('NFKC').replace(/\s+/g,'').replace(/臺/g,'台')},xa=nz(o.regAddr||o.addr),ya=nz(n.e.addr);return !(xa&&ya&&xa!==ya)}   // 姓名+證號一樣,住址都有填又不同 → 是不同的人
+  if(a&&b){if(a!==b)return false;var nz=function(v){return String(v||'').normalize('NFKC').replace(/\s+/g,'').replace(/臺/g,'台')},xa=nz(o.regAddr||o.addr),ya=nz(n.e.addr);return noAddr||!(xa&&ya&&xa!==ya)}   // 姓名+證號一樣,住址都有填又不同 → 是不同的人
   if(ownerKeysOf(o).indexOf(n.key)>=0||!!(o.idno&&n.e.id&&n.e.id.indexOf('*')<0&&o.idno===n.e.id))return true;
   // 一邊是完整姓名、另一邊是遮蔽姓名:姓氏相同才算同一人(證號要是兩邊都有才比)
   var fullO=!/\*/.test(String(o.name||'')),maskedN=!!b,maskedO=!!a,fullN=!/\*/.test(String(n.e.name||''));
