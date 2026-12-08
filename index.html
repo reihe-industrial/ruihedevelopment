@@ -4130,8 +4130,9 @@ function latestEntry(list){
 }
 function mergeCands_(pid,r){
   var t=r.areaM2||0,out=[];if(!(t>0))return out;
-  var tol=Math.max(0.5,t*0.001),list=PP(pid).filter(function(p){
-    var sc=secOf(p);return p.area>0&&p.area<t&&String(p.no)!==String(r.number)&&(!r.district||!sc||sc.indexOf(r.district)>=0||r.district.indexOf(sc)>=0);
+  var tol=0.011,inUp={};(IM&&UP&&UP.recs||[]).forEach(function(x){if(x.rec&&x.rec.number)inUp[String(x.rec.number)]=1});
+  var list=PP(pid).filter(function(p){
+    var sc=secOf(p);return p.area>0&&p.area<t&&!inUp[String(p.no)]&&String(p.no)!==String(r.number)&&(!r.district||!sc||sc.indexOf(r.district)>=0||r.district.indexOf(sc)>=0);
   });
   var i,j,k,n=list.length;
   for(i=0;i<n&&out.length<6;i++)for(j=i+1;j<n&&out.length<6;j++){
@@ -4159,8 +4160,8 @@ function buildUpdateItems(){
         var mg=mergeCands_(pid,r);
         if(mg.length===1&&r.ownership&&r.ownership.length){
           UP.children++;
-          UP.items.push({id:++UP.seq,cat:'confirm',kind:'parcel-merge',pid:pid,parcel:mg[0][0].id,olds:mg[0].map(function(x){return x.id}),rec:r,file:it.fileName,applied:false,on:true,
-            text:'地號合併:'+mg[0].map(function(x){return x.no}).join('、')+'(合計 '+comma(Math.round(mg[0].reduce(function(a,x){return a+x.area},0)*100)/100)+' ㎡)疑似合併成 '+r.number+'(面積 '+comma(r.areaM2||0)+' ㎡,所有權人 '+r.ownership.length+' 位:'+r.ownership.map(deedDisp).join('、')+')。套用後舊地號改為「不納入專案」(資料保留),新增 '+r.number+' 並帶入謄本所有權人'});
+          UP.items.push({id:++UP.seq,cat:'confirm',kind:'parcel-merge',pid:pid,parcel:mg[0][0].id,olds:mg[0].map(function(x){return x.id}),rec:r,file:it.fileName,applied:false,on:false,
+            text:'(預設不勾選,請確認真的合併再勾)地號合併:'+mg[0].map(function(x){return x.no}).join('、')+'(合計 '+comma(Math.round(mg[0].reduce(function(a,x){return a+x.area},0)*100)/100)+' ㎡)疑似合併成 '+r.number+'(面積 '+comma(r.areaM2||0)+' ㎡,所有權人 '+r.ownership.length+' 位:'+r.ownership.map(deedDisp).join('、')+')。套用後舊地號改為「不納入專案」(資料保留),新增 '+r.number+' 並帶入謄本所有權人'});
         }else{
           if(mg.length>1)UP.msgs.push('地號 '+r.number+' 的面積 '+comma(r.areaM2||0)+' ㎡,和專案內好幾組地號的合計都對得上('+mg.slice(0,4).map(function(g){return g.map(function(x){return x.no}).join('+')}).join('、')+'),無法判斷是哪幾筆合併,請自己確認後到「調整地號」處理');
           UP.unmatched.push(((r.district||'')+' '+r.number).trim());
@@ -4190,12 +4191,15 @@ function buildUpdateItems(){
     else if(!liens&&p.lien)add('confirm','lien-clear','他項權利已塗銷(新謄本沒有他項權利)',{});
     if(r.ownership&&r.ownership.length){
       var newE=r.ownership.map(function(e){return {key:deedDisp(e),e:e}}),used={},latest=latestEntry(r.ownership),hits=[];
-      p.owners.forEach(function(po,pi){hits[pi]=null;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerSame_(o,n)){hits[pi]={n:n,rename:false};used[i]=1}})});
+      p.owners.forEach(function(po,pi){hits[pi]=null;var o=OWN[po.owner];newE.forEach(function(n,i){var s0=normShare(n.e.share);if(!hits[pi]&&!used[i]&&s0&&Math.abs(s0.f-po.frac)<=0.001&&ownerSame_(o,n)){hits[pi]={n:n,rename:false};used[i]=1}})});
+      p.owners.forEach(function(po,pi){if(hits[pi])return;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerSame_(o,n)){hits[pi]={n:n,rename:false};used[i]=1}})});
       p.owners.forEach(function(po,pi){if(hits[pi])return;var o=OWN[po.owner];newE.forEach(function(n,i){if(!hits[pi]&&!used[i]&&ownerIdOnly_(o,n)){hits[pi]={n:n,rename:true};used[i]=1}})});
       p.owners.forEach(function(po,pi){
         var o=OWN[po.owner],hit=hits[pi];
         if(hit){
           if(hit.rename)add('confirm','owner-rename','姓名更正:'+o.name+' → '+hit.n.key+'(遮蔽證號相同、姓氏不同,請確認是同一人)',{ownerId:o.id,newName:hit.n.key,e:hit.n.e,key:hit.n.key,split:false});
+          var ha=String(hit.n.e.addr||'').replace(/\s+/g,''),oa=String(regOf(o)||'').replace(/\s+/g,'');
+          if(!hit.rename&&ha&&oa&&ha!==oa)add('confirm','addr',o.name+' 戶籍地 '+regOf(o)+' → '+hit.n.e.addr+'(謄本上的住址)',{ownerId:o.id,val:hit.n.e.addr});
           var sh=normShare(hit.n.e.share);
           if(sh&&Math.abs(sh.f-po.frac)>0.001)add('confirm','share',o.name+' 持分 '+po.share+' → '+sh.txt,{ownerId:o.id,share:sh});
         }else add('confirm','owner-gone',o.name+' 已不在新謄本的所有權人名單',{ownerId:o.id,gone:'transfer',gdate:latest.date,reason:latest.reason});
@@ -4261,7 +4265,7 @@ function applyUpdateGroup(cat){
   if(S.role==='staff'){toast('只有專案負責人以上可以套用更新。');return}
   var list=UP.items.filter(function(x){return x.cat===cat&&x.on&&!x.applied});
   if(!list.length){toast('這一組沒有勾選要套用的項目。');return}
-  var order=['area','value','use','cat','declared','prev','restrict','lien-add','lien-clear','share','owner-add','owner-gone','parcel-add','deed-date'];
+  var order=['area','value','use','cat','declared','prev','restrict','lien-add','lien-clear','addr','share','owner-add','owner-gone','parcel-add','deed-date'];
   list.sort(function(a,b){return order.indexOf(a.kind)-order.indexOf(b.kind)});
   var touched={},blocked=0,missingText=0,addedParcels=0,today=iso(TODAY),n=0;
   function mark(p,t,flag){var x=touched[p.id]=touched[p.id]||{p:p,t:[]};if(t)x.t.push(t);if(flag){p.changed=true;p.changeNotes.unshift(today+' '+t)}}
@@ -4276,6 +4280,7 @@ function applyUpdateGroup(cat){
     else if(it.kind==='restrict'){p.restrict=it.val||'';mark(p,it.text,true)}
     else if(it.kind==='lien-add'){p.lien=true;p.lienTxt=it.val;mark(p,it.text,true)}
     else if(it.kind==='lien-clear'){p.lien=false;p.lienTxt='';mark(p,it.text,true)}
+    else if(it.kind==='addr'){var ao=OWN[it.ownerId];if(ao){ao.regAddr=it.val;mark(p,it.text,false)}}
     else if(it.kind==='share'){
       var po=p.owners.filter(function(x){return x.owner===it.ownerId})[0];
       if(po){po.share=it.share.txt;po.frac=it.share.f;mark(p,it.text,true)}
@@ -5291,7 +5296,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-12-08-a';
+var FRONT_VER='2026-12-08-b';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
@@ -6266,7 +6271,7 @@ function ownerIdOnly_(o,n){
 function ownerSame_(o,n){
   var a=maskKey_(o.name,o.idno),b=maskKey_(n.e.name,n.e.id);
   if(n.e.manager&&String(o.name||'').replace(/臺/g,'台').indexOf(String(n.e.manager).replace(/臺/g,'台'))>=0)return true;   // 公有地:清冊登記的是管理者
-  if(a&&b){if(a!==b)return false;var xa=addrNorm_(regOf(o)),ya=addrNorm_(n.e.addr);return !(xa&&ya&&xa!==ya)}   // 姓名+證號一樣,住址都有填又不同 → 是不同的人
+  if(a&&b){if(a!==b)return false;var nz=function(v){return String(v||'').normalize('NFKC').replace(/\s+/g,'').replace(/臺/g,'台')},xa=nz(o.regAddr||o.addr),ya=nz(n.e.addr);return !(xa&&ya&&xa!==ya)}   // 姓名+證號一樣,住址都有填又不同 → 是不同的人
   if(ownerKeysOf(o).indexOf(n.key)>=0||!!(o.idno&&n.e.id&&n.e.id.indexOf('*')<0&&o.idno===n.e.id))return true;
   // 一邊是完整姓名、另一邊是遮蔽姓名:姓氏相同才算同一人(證號要是兩邊都有才比)
   var fullO=!/\*/.test(String(o.name||'')),maskedN=!!b,maskedO=!!a,fullN=!/\*/.test(String(n.e.name||''));
@@ -6324,6 +6329,7 @@ async function applyUpdateGroup(cat){
   list.forEach(function(it){
     var p=(it.parcel!==null&&it.parcel!==undefined)?DB.parcels[it.parcel]:null,b={kind:it.kind,text:it.text,parcelId:p?p._srv:undefined};
     if(it.kind==='area'||it.kind==='value'||it.kind==='use'||it.kind==='cat'||it.kind==='declared'||it.kind==='prev'||it.kind==='restrict'||it.kind==='lien-add')b.val=it.val;
+    else if(it.kind==='addr'){b.ownerId=OWN[it.ownerId]._srv;b.val=it.val}
     else if(it.kind==='share'){b.ownerId=OWN[it.ownerId]._srv;b.share=it.share.txt;b.frac=it.share.f}
     else if(it.kind==='owner-add'){var sh=it.share||approxShare(1/((p?p.owners.length:0)+1));b.owner={key:(function(oid){return oid?it.key:uniqueOwnerKey_(it.key,usedK_)})(existingOwnerId_(it.e,it.key)),name:it.e.name,id:it.e.id||'',addr:it.e.addr||'',ownerId:existingOwnerId_(it.e,it.key)};b.share=sh.txt;b.frac=sh.f;b.reason=it.e.reason||'';b.rdate=normRocDate(it.e.date)||''}
     else if(it.kind==='owner-rename'&&it.split){b.kind='owner-split';b.ownerId=OWN[it.ownerId]._srv;b.owner={key:it.key,name:it.e.name,id:it.e.id||'',addr:it.e.addr||'',ownerId:existingOwnerId_(it.e,it.key)}}
