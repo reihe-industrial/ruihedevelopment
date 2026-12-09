@@ -4228,15 +4228,18 @@ function addUpdatePages(pages,name){
 }
 async function handleUpdateFiles(fileList){
   var files=Array.prototype.slice.call(fileList);
-  UP.msgs=[];
+  UP.msgs=[];UP.info=['已收到 '+files.length+' 份謄本:'+files.map(function(x){return x.name}).join('、')];
   for(var i=0;i<files.length;i++){
     var f=files[i];
+    UP.busy='讀取「'+f.name+'」('+(i+1)+' / '+files.length+'),請稍候…';renderDeeds();
     var fk2=f.name+'|'+f.size+'|'+(f.lastModified||0);UP.keys=UP.keys||[];
     if(UP.keys.indexOf(fk2)>=0){UP.msgs.push('「'+f.name+'」已經讀過了');continue}UP.keys.push(fk2);
-    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;var box_=$('#deeds-page .card');if(box_&&!$('#deed-status')){var ds_=document.createElement('div');ds_.id='deed-status';box_.appendChild(ds_)}if($('#deed-status'))$('#deed-status').innerHTML='<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">⏳ 正在辨識「'+esc(f.name)+'」的所有權人住址,請不要關閉頁面…</div>';await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_));var na_=0,nt_=0;UP.recs.filter(function(x){return x.fileName===f.name}).forEach(function(x){(x.rec.ownership||[]).forEach(function(e){nt_++;if(e.addr)na_++})});UP.msgs.push('「'+f.name+'」住址辨識:'+nt_+' 位所有權人,讀到住址 '+na_+' 位')}}
+    try{addUpdatePages(await readPdfPages(f),f.name);if(UP.files.indexOf(f.name)>=0){UP.blobs=UP.blobs||{};UP.blobs[f.name]=f;var m0_=(IM.deed.msgs=IM.deed.msgs||[]).length;UP.busy='正在辨識「'+f.name+'」的所有權人住址,請不要關閉頁面…';renderDeeds();await ocrDeedAddresses(f,UP.recs.filter(function(x){return x.fileName===f.name}));UP.msgs=UP.msgs.concat(IM.deed.msgs.splice(m0_));var na_=0,nt_=0;UP.recs.filter(function(x){return x.fileName===f.name}).forEach(function(x){(x.rec.ownership||[]).forEach(function(e){nt_++;if(e.addr)na_++})});(UP.info=UP.info||[]).push('「'+f.name+'」住址辨識:'+nt_+' 位所有權人,讀到住址 '+na_+' 位')}}
     catch(err){UP.msgs.push('「'+f.name+'」讀取失敗:'+(err&&err.message?err.message:err)+'。可以改用「貼上謄本文字」。')}
   }
-  buildUpdateItems();renderDeeds();
+  UP.busy='';buildUpdateItems();
+  UP.info.push('讀取完成:對到本專案 '+Object.keys(UP.matchedIds).length+' 筆地號,'+UP.items.filter(function(x){return x.cat==='confirm'}).length+' 項需要確認');renderDeeds();
+  setTimeout(function(){var e2=document.querySelector('#deeds-page .panel:nth-of-type(2)')||document.querySelector('#deed-status');if(e2&&e2.scrollIntoView)e2.scrollIntoView({block:'center',behavior:'smooth'})},50);
 }
 function pad4(n){return String(n).padStart(4,'0')}
 function shareWords(txt){if(txt==='1')return '全部';var a=String(txt).split('/');return a.length===2?a[1]+'分之'+a[0]:txt}
@@ -4347,8 +4350,10 @@ function renderDeeds(){
   h+='<div class="kpis">'+kpi('謄本在 '+DEED_EXPIRE_DAYS+' 天內',ok+' 筆')+kpi('謄本已過期',exp.length+' 筆')+kpi('謄本有異動待處理',chg+' 筆')+kpi('已成交地主',dealCount()+' 位')+kpi('以清冊為準',regN+' 筆')+'</div>';
   h+='<div class="panel" style="margin-top:14px"><h2>1. 上傳新的土地謄本</h2><p class="small muted" style="margin:0"><b class="pp-inline">上傳到「'+esc(pr.name)+'」</b>。可以一次選好幾份 PDF(地政電子謄本或電傳資料)。所有人都可以上傳並看比對結果,只有專案負責人以上可以按「套用」。</p>';
   h+='<div class="dropzone"><input type="file" id="up-file" accept="application/pdf" multiple aria-label="選擇謄本 PDF">';
+  h+='<div id="deed-status">'+(UP.busy?'<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">'+'⏳ '+esc(UP.busy)+'</div>':'')+'</div>';
   h+='<details style="margin-top:8px"><summary class="small">PDF 讀不出來?改貼上謄本文字</summary><textarea class="mono" id="up-text" aria-label="貼上謄本文字" rows="5" placeholder="從 PDF 複製整份土地謄本的文字" style="margin-top:6px"></textarea><div class="actions" style="margin-top:8px"><button class="btn primary" type="button" data-up-text>讀取貼上的文字</button></div></details>';
   h+='<div class="actions" style="margin-top:8px"><button class="btn" type="button" data-up-clear>清除</button></div></div>';
+  (UP.info||[]).forEach(function(m){h+='<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#e8f3ec;color:#1a5c3a;font-weight:600">✔ '+esc(m)+'</div>'});
   UP.msgs.forEach(function(m){h+='<div class="small bad" style="margin-top:6px">'+esc(m)+'</div>'});
   if(UP.files.length)h+='<p class="small" style="margin:8px 0 0">已讀取 '+UP.files.length+' 份謄本,對到本專案 '+Object.keys(UP.matchedIds).length+' 筆地號'+(UP.same?',其中 '+UP.same+' 筆沒有變化':'')+(UP.children?',另有 '+UP.children+' 筆疑似分割出來的新地號':'')+'。'+(UP.unmatched.length?'<span class="bad"> 有 '+UP.unmatched.length+' 筆不在這個專案:'+UP.unmatched.map(esc).join('、')+'</span>':'')+'</p>';
   h+='</div>';
@@ -5299,7 +5304,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-12-08-f';
+var FRONT_VER='2026-12-09-a';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
