@@ -142,6 +142,7 @@ dialog::backdrop{background:rgba(8,18,14,.55)}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:50}
 .toast.on{opacity:1}
+.toast[popover]{inset:auto;margin:0;border:0;overflow:visible;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);position:fixed;background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;max-width:min(92vw,560px)}
 .chipbtn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:3px 10px;cursor:pointer;font-size:13px;margin:0 6px 6px 0}
 .chipbtn:hover{background:var(--surface-2)}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;margin-top:14px}
@@ -3563,7 +3564,7 @@ function renderImport(){
   h+='<p class="small muted" style="margin:0">必要欄位:地號、面積、所有權人。謄本整理表常見的縣市、鄉鎮市區、段、小段、使用分區、使用地類別、公告現值、權利範圍、登記原因、登記日期、他項權利、住址(記為戶籍地)也會自動對應。假設格式是「一位地主一列」,同一地號有多位地主時,地號可以重複,也可以留空。身分證字號和統一編號會一併保留,只有專案負責人以上和負責的業務看得到。</p>';
   h+='';
   h+='<div class="dropzone" style="margin-top:12px"><label class="lab" for="deed-file">上傳謄本 PDF(土地、建物可以一次選好幾份)</label><input type="file" id="deed-file" accept="application/pdf" multiple>';
-  h+='<p class="small muted" style="margin:8px 0 0">地政電子謄本或電傳資料的 PDF 都可以,只支援文字型 PDF(謄本上的住址如果是圖片就讀不到,請改從清冊補)。會讀標示部(地號、面積、使用分區、公告現值)、所有權部(登記日期、原因、權利範圍、住址當作戶籍地,以及姓名和身分證字號或統編,謄本遮蔽過的也照樣留下來)、他項權利部(只讀權利種類)和建物標示部。檔案只在這台電腦上解析,不會傳出去。</p>';
+  h+='<p class="small muted" style="margin:8px 0 0">地政電子謄本或電傳資料的 PDF 都可以,只支援地政電子謄本的文字型 PDF。住址是圖片,系統會自動辨識(第一次要載入辨識元件,約需半分鐘),辨識後請核對。會讀標示部(地號、面積、使用分區、公告現值)、所有權部(登記日期、原因、權利範圍、住址當作戶籍地,以及姓名和身分證字號或統編,謄本遮蔽過的也照樣留下來)、他項權利部(只讀權利種類)和建物標示部。檔案只在這台電腦上解析,不會傳出去。</p>';
   h+='<div id="deed-status"></div>';
   h+='<details style="margin-top:8px"><summary class="small">PDF 讀不出來?改貼上謄本文字</summary><textarea class="mono" id="deed-text" aria-label="貼上謄本文字" rows="6" placeholder="從 PDF 複製整份謄本的文字,貼在這裡" style="margin-top:6px"></textarea><div class="actions" style="margin-top:8px"><button class="btn primary" type="button" data-deed-text>讀取貼上的文字</button></div></details></div>';
   h+='<div class="dropzone"><label class="lab" for="im-file">選擇檔案(Excel 或 CSV;Excel 的合併儲存格會自動展開)</label><input type="file" id="im-file" accept=".xlsx,.xls,.csv,.tsv,.txt"><label class="lab" for="im-text" style="margin-top:10px">或貼上內容</label><textarea class="mono" id="im-text" rows="6" placeholder="縣市,鄉鎮市區,段,小段,地號,面積,所有權人,權利範圍">'+esc(IM.text)+'</textarea>';
@@ -4442,7 +4443,10 @@ function submitInterview(e){
 }
 /* ---------- misc ---------- */
 var toastT;
-function toast(m){var t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on')},3200)}
+function toast(m){var t=$('#toast');t.textContent=m;
+  /* 用 popover 放到最上層,才不會被開著的視窗(dialog)蓋住 */
+  try{if(t.showPopover){if(!t.hasAttribute('popover'))t.setAttribute('popover','manual');try{t.hidePopover()}catch(e){}t.showPopover()}}catch(e){}
+  t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');try{if(t.hidePopover)t.hidePopover()}catch(e){}},4000)}
 function route(){
   var r=(location.hash||'#projects').slice(1);
   if(VIEWS.indexOf(r)<0)r='projects';
@@ -5304,7 +5308,7 @@ async function onGoogle(resp){
   }catch(e){$('#lg-msg').textContent=e.userMessage||e.message}
 }
 /* ---- 後台可調的設定(過期天數、關注標籤、階段顯示名稱) ---- */
-var FRONT_VER='2026-12-09-a';
+var FRONT_VER='2026-12-14-b';
 var CFG={stageNames:null,headPct:50,sharePct:50,expireDays:180,tags:[],rolePerms:null,rlCols:null,ver:''};
 function stageLbl(s){var i=STAGES.indexOf(s);return (CFG.stageNames&&i>=0&&CFG.stageNames[i])||s}
 function applyCfg(c){
@@ -6149,10 +6153,16 @@ document.addEventListener('click',function(e){
     if(b.dataset.dxExp==='rl'){rlRun_(b);return}
     var kind=b.dataset.dxExp,label={parcels:'地號清單',owners:'地主清單',interviews:'訪談紀錄',all:'彙整總表',register:'重劃前土地清冊'}[kind];b.disabled=true;
     api('exportData',{projectId:DX.proj,kind:kind}).then(function(r){
-      if(kind==='register')saveRegisterXlsx_('土地開發_'+label+'_'+safe(r.project)+'_'+iso(new Date())+'.xlsx',r.rows,label+'('+r.project+')');
+      if(kind==='register'){
+        // 每一個「段」各存一份清冊(只有一個段就維持一份)
+        var hd=r.rows[0],grp={},secs=[];r.rows.slice(1).forEach(function(x){var k=x[0]||'';if(!grp[k]){grp[k]=[];secs.push(k)}grp[k].push(x)});
+        if(secs.length<=1)saveRegisterXlsx_('土地開發_'+label+'_'+safe(r.project)+'_'+iso(new Date())+'.xlsx',r.rows,label+'('+r.project+')');
+        else{toast('共 '+secs.length+' 個段,會下載 '+secs.length+' 份清冊(瀏覽器若詢問「允許下載多個檔案」請按允許)');
+          secs.reduce(function(pr,sec){return pr.then(function(){return saveRegisterXlsx_('土地開發_'+label+'_'+safe(r.project)+'_'+safe(sec)+'_'+iso(new Date())+'.xlsx',[hd].concat(grp[sec]),label+'('+r.project+' '+sec+')')}).then(function(){return new Promise(function(ok){setTimeout(ok,700)})})},Promise.resolve());}
+      }
       else if(kind==='all')saveSummaryXlsx_('土地開發_'+label+'_'+safe(r.project)+'_'+iso(new Date())+'.xlsx',r.rows,label+'('+r.project+')');
       else saveRowsXlsx('土地開發_'+label+'_'+safe(r.project)+'_'+iso(new Date())+'.xlsx',r.rows,label+'('+r.project+')',label);
-      toast('已匯出:'+label+'('+(r.rows.length-1)+' 筆)。');
+      if(!(kind==='register'&&new Set(r.rows.slice(1).map(function(x){return x[0]||''})).size>1))toast('已匯出:'+label+'('+(r.rows.length-1)+' 筆)。');
     }).catch(function(er){if(er.auth)showLogin('登入已過期,請重新登入');else toast('匯出失敗:'+(er.userMessage||er.message))}).then(function(){b.disabled=false});
     return;
   }
